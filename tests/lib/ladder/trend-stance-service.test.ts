@@ -33,7 +33,41 @@ describe('fetchTrendStance', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('https://iamrossi.example/api/trading/stance');
     expect(init.headers).toEqual({ Authorization: `Bearer ${'x'.repeat(32)}` });
+    expect(init.redirect).toBe('error');
     expect(snap?.stances[0]).toEqual({ asset: 'eth', enabled: true, position: 'holding', regime: 'bullish', regimeConfidence: 0.8 });
+  });
+
+  it('adds the Access service-token headers for www.iamrossi.com only', async () => {
+    Object.assign(env, {
+      IAMROSSI_STANCE_URL: 'https://www.iamrossi.com',
+      IAMROSSI_STANCE_ACCESS_CLIENT_ID: 'id.access',
+      IAMROSSI_STANCE_ACCESS_CLIENT_SECRET: 'secret',
+    });
+    try {
+      await fetchTrendStance(NOW);
+      expect(fetchMock.mock.calls[0][1].headers).toEqual({
+        Authorization: `Bearer ${'x'.repeat(32)}`,
+        'CF-Access-Client-Id': 'id.access',
+        'CF-Access-Client-Secret': 'secret',
+      });
+      clearTrendStanceCache();
+      env.IAMROSSI_STANCE_URL = 'http://www.iamrossi.com';
+      await fetchTrendStance(NOW);
+      expect(fetchMock.mock.calls[1][1].headers).toEqual({ Authorization: `Bearer ${'x'.repeat(32)}` });
+    } finally {
+      env.IAMROSSI_STANCE_ACCESS_CLIENT_ID = undefined;
+      env.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET = undefined;
+    }
+  });
+
+  it('sends no Access headers when only one of the pair is set', async () => {
+    Object.assign(env, { IAMROSSI_STANCE_URL: 'https://www.iamrossi.com', IAMROSSI_STANCE_ACCESS_CLIENT_ID: 'id.access' });
+    try {
+      await fetchTrendStance(NOW);
+      expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: `Bearer ${'x'.repeat(32)}` });
+    } finally {
+      env.IAMROSSI_STANCE_ACCESS_CLIENT_ID = undefined;
+    }
   });
 
   it('serves the module cache for 2 min, then fetches again (flip-guard disarm latency)', async () => {

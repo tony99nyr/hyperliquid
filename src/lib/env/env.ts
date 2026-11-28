@@ -109,6 +109,12 @@ const envSchema = z.object({
   // is enforced in trend-stance-service, where too-short degrades to "unconfigured".
   IAMROSSI_STANCE_URL: z.string().url().optional(),
   IAMROSSI_STANCE_TOKEN: z.string().optional(),
+  // The Cloudflare Access service token of this deployment's iamrossi caller
+  // (hl-cockpit on Vercel, the only stance reader today). Sent as the CF-Access-Client-Id
+  // and CF-Access-Client-Secret headers next to the Bearer token. Unset ⇒ the
+  // read sends only the Bearer token, which Access rejects once it guards the route.
+  IAMROSSI_STANCE_ACCESS_CLIENT_ID: z.string().optional(),
+  IAMROSSI_STANCE_ACCESS_CLIENT_SECRET: z.string().optional(),
 
   // --- Layer-1 auto-exit (exit-only safety net; see docs/LIVE_AUTO_EXIT.md) ---
   // Master kill-switch. Default OFF: the risk-exit endpoint refuses to fire and
@@ -216,6 +222,8 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): CockpitEnv
     AGENT_ACTION_TOKEN: source.AGENT_ACTION_TOKEN,
     IAMROSSI_STANCE_URL: source.IAMROSSI_STANCE_URL,
     IAMROSSI_STANCE_TOKEN: source.IAMROSSI_STANCE_TOKEN,
+    IAMROSSI_STANCE_ACCESS_CLIENT_ID: source.IAMROSSI_STANCE_ACCESS_CLIENT_ID,
+    IAMROSSI_STANCE_ACCESS_CLIENT_SECRET: source.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET,
     LADDER_CRON_SECRET: source.LADDER_CRON_SECRET,
     LADDER_WATCH_HEALTHCHECK_URL: source.LADDER_WATCH_HEALTHCHECK_URL,
   });

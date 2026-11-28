@@ -82,6 +82,8 @@ function sanitizeStance(raw: any): TrendStance | null {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+let warnedHalfAccess = false;
+
 /**
  * Fetch the current stance snapshot. Returns null when unconfigured, on any
  * network/HTTP/parse failure, or on a malformed payload — callers must treat
@@ -91,13 +93,29 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
   const env = validateEnv();
   const baseUrl = env.IAMROSSI_STANCE_URL;
   const token = env.IAMROSSI_STANCE_TOKEN;
+  const accessId = env.IAMROSSI_STANCE_ACCESS_CLIENT_ID?.trim();
+  const accessSecret = env.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET?.trim();
+  if (Boolean(accessId) !== Boolean(accessSecret) && !warnedHalfAccess) {
+    warnedHalfAccess = true;
+    console.warn('trend-stance: set both IAMROSSI_STANCE_ACCESS_CLIENT_ID and _CLIENT_SECRET, or neither; sending no Access headers');
+  }
   if (!baseUrl || !token || token.length < 16) return null; // same bar as isTrendStanceConfigured
   if (cache && now - cache.atMs < CACHE_TTL_MS) return cache.snapshot;
 
   try {
     const url = `${baseUrl.replace(/\/$/, '')}/api/trading/stance`;
+    // Send the Access token only to www.iamrossi.com over HTTPS.
+    const sendAccess = accessId && accessSecret && new URL(url).origin === 'https://www.iamrossi.com';
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        // The Cloudflare Access service token, when this deployment has one.
+        ...(sendAccess
+          ? { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret }
+          : {}),
+      },
+      // A redirect would carry the Access headers to another host: fail instead.
+      redirect: 'error',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       cache: 'no-store',
     });
