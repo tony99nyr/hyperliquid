@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { isBullishConfident, TREND_BULLISH_CONF_MIN, type TrendStance } from '@/lib/ladder/trend-stance-service';
-import { isRegimeFlipped } from '@/lib/ladder/trend-flip-guard-service';
+import { isRegimeFlipped } from '@/lib/ladder/trend-entry-gate-business-logic';
 
 const bullish: TrendStance = { asset: 'eth', enabled: true, position: 'holding', regime: 'bullish', regimeConfidence: 0.81 };
 

@@ -45,7 +45,10 @@ const CACHE_TTL_MS = 2 * 60_000;
  *  stance — treat as unreadable (draft nothing; the flip guard can't verify). */
 const MAX_STANCE_AGE_MS = 9 * 60 * 60 * 1000;
 
-let cache: { snapshot: TrendStanceSnapshot; atMs: number } | null = null;
+/** A failed read is cached briefly too, so a hung endpoint costs one timeout per tick, not one per entry rung. */
+const FAILED_READ_TTL_MS = 60_000;
+
+let cache: { snapshot: TrendStanceSnapshot | null; atMs: number } | null = null;
 
 /**
  * The stance route URL, or null when the base URL or the token is unusable. Both
@@ -80,6 +83,12 @@ export function clearTrendStanceCache(): void {
   cache = null;
 }
 
+/** Remember a failed read (see FAILED_READ_TTL_MS) and return null. */
+function failedRead(now: number): null {
+  cache = { snapshot: null, atMs: now };
+  return null;
+}
+
 const clamp01 = (x: unknown): number => {
   const n = Number(x);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
@@ -110,7 +119,12 @@ let warnedHalfAccess = false;
  * null as "unknown", never as "not bullish" or "flipped".
  */
 export async function fetchTrendStance(now: number = Date.now()): Promise<TrendStanceSnapshot | null> {
-  const env = validateEnv();
+  let env: ReturnType<typeof validateEnv>;
+  try {
+    env = validateEnv();
+  } catch {
+    return null; // a bad unrelated env var reads as "unreadable", never as a thrown fire pass
+  }
   const token = env.IAMROSSI_STANCE_TOKEN;
   const url = stanceRouteUrl(env.IAMROSSI_STANCE_URL, token);
   const accessId = env.IAMROSSI_STANCE_ACCESS_CLIENT_ID?.trim();
@@ -120,7 +134,7 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
     console.warn('trend-stance: set both IAMROSSI_STANCE_ACCESS_CLIENT_ID and _CLIENT_SECRET, or neither; sending no Access headers');
   }
   if (!url) return null; // same bar as isTrendStanceConfigured
-  if (cache && now - cache.atMs < CACHE_TTL_MS) return cache.snapshot;
+  if (cache && now - cache.atMs < (cache.snapshot ? CACHE_TTL_MS : FAILED_READ_TTL_MS)) return cache.snapshot;
 
   try {
     // Send the Access token only to www.iamrossi.com over HTTPS.
@@ -138,9 +152,9 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       cache: 'no-store',
     });
-    if (!res.ok) return null;
+    if (!res.ok) return failedRead(now);
     const body = (await res.json()) as { ok?: boolean; generatedAt?: number; stances?: unknown[] };
-    if (body.ok !== true || !Array.isArray(body.stances)) return null;
+    if (body.ok !== true || !Array.isArray(body.stances)) return failedRead(now);
     // Staleness gate — since 2026-08 the producer stamps generatedAt at
     // COMPUTATION time (its Redis payload cache writes it once and serves it
     // for up to 60 min, busted post-trade and on the 8h beat, and warmed by its
@@ -151,15 +165,17 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
     // over stale candles (a candle-age field is the remaining gap).
     // A missing/garbage generatedAt is treated as unreadable (fail-closed).
     const generatedAtMs = Number(body.generatedAt);
-    if (!Number.isFinite(generatedAtMs)) return null;
-    if (now - generatedAtMs > MAX_STANCE_AGE_MS) return null;
+    if (!Number.isFinite(generatedAtMs)) return failedRead(now);
+    if (now - generatedAtMs > MAX_STANCE_AGE_MS) return failedRead(now);
     const stances = body.stances.map(sanitizeStance).filter((s): s is TrendStance => s !== null);
-    if (stances.length === 0) return null;
+    if (stances.length === 0) return failedRead(now);
+    // Two entries for one asset make the answer ambiguous: treat the payload as unreadable.
+    if (new Set(stances.map((s) => s.asset)).size !== stances.length) return failedRead(now);
     const snapshot: TrendStanceSnapshot = { generatedAtMs, fetchedAtMs: now, stances };
     cache = { snapshot, atMs: now };
     return snapshot;
   } catch {
-    return null; // fail-open toward iamrossi, fail-closed toward drafting
+    return failedRead(now); // fail-open toward iamrossi, fail-closed toward drafting
   }
 }
 

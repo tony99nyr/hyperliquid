@@ -86,7 +86,22 @@ describe('fetchTrendStance', () => {
   it('returns null on an HTTP error or a network failure (callers treat null as unknown)', async () => {
     fetchMock.mockImplementationOnce(async () => new Response('nope', { status: 500 }));
     expect(await fetchTrendStance(NOW)).toBeNull();
+    clearTrendStanceCache();
     fetchMock.mockRejectedValueOnce(new Error('ECONNRESET'));
+    expect(await fetchTrendStance(NOW)).toBeNull();
+  });
+
+  it('caches a failed read for 60 s, so a hung endpoint costs one timeout per tick', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('timeout'));
+    expect(await fetchTrendStance(NOW)).toBeNull();
+    expect(await fetchTrendStance(NOW + 59_999)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(await fetchTrendStance(NOW + 60_000)).not.toBeNull();
+  });
+
+  it('returns null for a payload with two entries for one asset', async () => {
+    const twice = { ...body(NOW - 60_000), stances: [...body(NOW - 60_000).stances, { ...body(NOW - 60_000).stances[0], position: 'cash' }] };
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(twice)));
     expect(await fetchTrendStance(NOW)).toBeNull();
   });
 

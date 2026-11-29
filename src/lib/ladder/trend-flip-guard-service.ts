@@ -7,19 +7,21 @@
  * has LEFT bullish (regime flip) or gone to cash on the coin, the entry thesis is
  * dead → disarmLadder + alert (analysis_log + Discord). The native resting stop
  * keeps protecting any open position; CLOSING stays human. An unreadable stance is
- * "cannot verify" — the guard disarms nothing (never treats an outage as a flip; the
- * ladder's own expiry is the backstop), but it sends one alert per outage, so the
- * operator knows the armed trend ladders are unguarded. The outage state lives on a
- * scout_heartbeat row (source 'trend-stance'), so the cron's separate instances share
- * it. Runs from the ladder-watch cron, .catch'd.
+ * "cannot verify" — the guard disarms nothing (never treats an outage as a flip), but
+ * the fire path pauses the ladder's open/add rungs until the stance reads again
+ * (guard 3c, trend-entry-gate-business-logic.ts), and the guard sends one alert per
+ * outage, so the operator knows the armed trend ladders are unguarded. The outage state
+ * lives on a scout_heartbeat row (source 'trend-stance'), so the cron's separate
+ * instances share it. Runs from the ladder-watch cron, .catch'd.
  * **This service can never fire, open, or close anything.**
  */
 
 import 'server-only';
 import { listLaddersWithRungs, disarmLadder } from './ladder-service';
-import { fetchTrendStance, stanceFor, TREND_BULLISH_CONF_MIN, type TrendStance, type TrendStanceSnapshot } from './trend-stance-service';
+import { fetchTrendStance, stanceFor, TREND_BULLISH_CONF_MIN, type TrendStanceSnapshot } from './trend-stance-service';
 import type { LadderWithRungs } from './ladder-types';
 import { isTrendLadderTitle } from './trend-alert-business-logic';
+import { isRegimeFlipped } from './trend-entry-gate-business-logic';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { getActiveSession } from '@/lib/cockpit/session-service';
 import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
@@ -73,12 +75,13 @@ async function trackStanceOutage(unguardedCount: number, armedCount: number, now
       const msg =
         step.alert === 'down'
           ? `⚠️ Trend flip guard ${stanceRead ? 'has NO STANCE' : 'CANNOT READ the iamrossi 8h stance'} for ${unguardedCount} of ${armedCount} armed trend ladder(s): ` +
-            `a regime flip will not disarm them until the stance is readable again (ladder expiry is the backstop). ` +
+            `a regime flip will not disarm them, and their new entries (open/add rungs) are paused, until the stance is readable again. ` +
+            `Exits and stop moves still fire. ` +
             (stanceRead
               ? `The stance reads, but has no entry for their coin: check the iamrossi stance route.`
               : `Check IAMROSSI_STANCE_URL / IAMROSSI_STANCE_TOKEN and the iamrossi stance route.`)
           : step.alert === 'up'
-            ? `✅ Trend flip guard reads the iamrossi 8h stance again; the armed trend ladders are guarded.`
+            ? `✅ Trend flip guard reads the iamrossi 8h stance again; the armed trend ladders are guarded again, and their entries resume where the stance is still bullish.`
             : `✅ Trend flip guard: no trend ladder is armed now, so the stance outage no longer leaves one unguarded (the stance was not checked again).`;
       if (!(await sendDiscord(msg, 'HL Ladder Guard'))) return; // the next tick sends again
     }
@@ -106,17 +109,6 @@ async function trackStanceOutage(unguardedCount: number, armedCount: number, now
   } catch (e) {
     console.warn(`trend-flip-guard: outage tracking failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-}
-
-/**
- * A flip = the system is readable and has left the bullish-and-holding state that
- * justified the entry. Confidence merely sagging below the entry bar while still
- * bullish+holding is NOT a flip (the old unwind triggered on regime ≠ bullish only);
- * `enabled=false` (system paused) also counts — an unmanaged signal is a dead thesis.
- */
-export function isRegimeFlipped(stance: TrendStance | null): boolean {
-  if (stance === null) return false; // unreadable/absent = cannot verify, never a flip
-  return !stance.enabled || stance.position === 'cash' || stance.regime !== 'bullish';
 }
 
 export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuardSummary> {

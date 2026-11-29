@@ -161,6 +161,14 @@ The htf-trend drafter turns a new daily 20-day channel breakout (BTC, ETH, SOL, 
 - When the event calendar is exhausted, the drafter reports it in the cron response `errors` and still drafts. The Discord draft ping then carries a warning that the blackout check did not run. Check the calendar before you arm.
 - An arm can refuse on funding. The loss cap allows about 30% APR against the side over 90 days. Skip the draft or raise the cap on purpose.
 
+## Trend-follow ladders and the 8h stance
+
+A trend-follow ladder (title `<COIN> trend-follow …`) rests on the iamrossi 8h stance. The watcher reads it (`IAMROSSI_STANCE_URL`: https, or plain http only for localhost and 127.0.0.1) before each fire pass.
+
+- **Stance flipped** (left bullish, went to cash, or system paused): the flip guard disarms the ladder and posts `🛑 … AUTO-DISARMED` from `HL Ladder Guard`. Review the exit yourself: the resting stop stays.
+- **Disarm failed**: that tick does not fire the ladder, and `HL Ladder Guard` posts `🛑 DISARM BY HAND`. Disarm it in the cockpit.
+- **Stance unreadable or without the coin**: nothing is disarmed. Open and add rungs are paused (fire skip `trend-stance-unreadable` or `trend-stance-absent`); exits, take-profits and stop moves still fire. One `⚠️` alert goes out per outage, and a `✅` alert when the stance reads again and entries resume. A missed entry can still fire on a later tick, but an open never fires once the price is past the trigger of a pending add, reduce, close or stop move of its ladder, and an add never fires past a pending reduce, close or stop move, or after one beyond it has fired (skip `trend-entry-overrun`): a late fill would fail the adds and run the reduces on the same tick. Two entries for one coin in the stance payload count as unreadable.
+
 ## Emergency stop
 `LADDER_AUTOFIRE_ENABLED=false` on Vercel stops all autonomous firing. The full card is
 [OPERATOR_MANUAL.md §5](./OPERATOR_MANUAL.md#5-emergency-card).

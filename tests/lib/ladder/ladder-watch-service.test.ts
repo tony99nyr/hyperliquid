@@ -186,6 +186,14 @@ describe('runLadderWatchTick', () => {
     expect(performLadderRungFire).toHaveBeenCalledWith(expect.objectContaining({ rungId: 'r1' }));
   });
 
+  it('does not fire a trend open whose completed close is past a pending reduce trigger', async () => {
+    const reduce = openRung({ id: 'r2', seq: 2, action: 'reduce', reduceFrac: 0.4, triggerPx: 2040, cloid: 'L1:r2' });
+    getLadderWithRungs.mockResolvedValue({ ...ladder([openRung(), reduce]), title: 'ETH trend-follow long — 8h bullish 84%' });
+    const s = await runLadderWatchTick({ now: 0 }); // close 2050 ≥ open 2000 and ≥ reduce 2040
+    expect(s.fires.find((f) => f.rungId === 'r1')?.result.skipped).toBe('trend-entry-overrun');
+    expect(performLadderRungFire).not.toHaveBeenCalledWith(expect.objectContaining({ rungId: 'r1' }));
+  });
+
   it('does NOT fire when the completed close is below the trigger', async () => {
     fetchCandles.mockResolvedValue({ candles: [candle(1900), candle(1950), candle(9999)], stale: false });
     const s = await runLadderWatchTick({ now: 0 });

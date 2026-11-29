@@ -34,6 +34,7 @@ const getHlAccountAddress = vi.fn();
 const writeAnalysisLog = vi.fn();
 const isLadderAutofireEnabled = vi.fn();
 const isLadderLiveEnabled = vi.fn();
+const fetchTrendStance = vi.fn();
 
 vi.mock('@/lib/ladder/ladder-flags', () => ({
   isLadderAutofireEnabled: (...a: unknown[]) => isLadderAutofireEnabled(...a),
@@ -69,6 +70,7 @@ vi.mock('@/lib/env/mode', () => ({ getTradingMode: (...a: unknown[]) => getTradi
 vi.mock('@/lib/auto-exit/auto-exit-config', () => ({ getHlAccountAddress: (...a: unknown[]) => getHlAccountAddress(...a) }));
 vi.mock('@/lib/env/env', () => ({ validateEnv: () => ({ HL_NETWORK: 'mainnet' }) }));
 vi.mock('@/lib/cockpit/analysis-log-service', () => ({ writeAnalysisLog: (...a: unknown[]) => writeAnalysisLog(...a) }));
+vi.mock('@/lib/ladder/trend-stance-service', () => ({ fetchTrendStance: (...a: unknown[]) => fetchTrendStance(...a) }));
 
 import { performLadderRungFire } from '@/lib/ladder/ladder-fire-service';
 import { buildPreconditionSnapshot, hashPreconditionSnapshot } from '@/lib/ladder/ladder-risk-business-logic';
@@ -197,6 +199,64 @@ describe('performLadderRungFire — guard stack', () => {
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).not.toBe('past-entry-deadline');
     expect(claimRungFire).toHaveBeenCalled();
+  });
+
+  describe('trend entry pause (3c): a trend-follow open/add waits for a readable, unflipped stance', () => {
+    const TREND = 'ETH trend-follow long — 8h bullish 84% (auto-draft · review+arm)';
+    const stance = (regime: string) => ({ generatedAtMs: NOW, fetchedAtMs: NOW, stances: [{ asset: 'eth', enabled: true, position: 'holding', regime, regimeConfidence: 0.8 }] });
+    const fire = () => performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+
+    it('skips an entry while the stance is unreadable, absent or flipped: no claim, no order, ladder stays armed', async () => {
+      getLadderWithRungs.mockResolvedValue(ladder({ title: TREND }));
+      const btcOnly = { ...stance('bullish'), stances: [{ ...stance('bullish').stances[0], asset: 'btc' }] };
+      fetchTrendStance.mockResolvedValueOnce(null).mockResolvedValueOnce(btcOnly).mockResolvedValueOnce(stance('bearish'));
+      expect((await fire()).skipped).toBe('trend-stance-unreadable');
+      expect((await fire()).skipped).toBe('trend-stance-absent');
+      expect((await fire()).skipped).toBe('trend-stance-flipped');
+      getLadderWithRungs.mockResolvedValue(ladder({ title: TREND }, [openRung({ action: 'add' })]));
+      fetchTrendStance.mockResolvedValueOnce(null);
+      expect((await fire()).skipped).toBe('trend-stance-unreadable');
+      expect(claimRungFire).not.toHaveBeenCalled();
+      expect(executeIntent).not.toHaveBeenCalled();
+      expect(disarmLadder).not.toHaveBeenCalled();
+    });
+
+    it('checks a rung of another coin against its own coin on an ETH-titled ladder', async () => {
+      getLadderWithRungs.mockResolvedValue(ladder({ title: TREND }, [openRung({ coin: 'BTC' })]));
+      fetchTrendStance.mockResolvedValue(stance('bullish')); // ETH only
+      expect((await fire()).skipped).toBe('trend-stance-absent');
+      expect(claimRungFire).not.toHaveBeenCalled();
+    });
+
+    it('fires the entry on a bullish stance', async () => {
+      getLadderWithRungs.mockResolvedValue(ladder({ title: TREND }));
+      fetchTrendStance.mockResolvedValue(stance('bullish'));
+      await fire();
+      expect(claimRungFire).toHaveBeenCalled();
+    });
+
+    it('never holds back a reduce rung of a trend ladder', async () => {
+      const reduce = openRung({ action: 'reduce', reduceFrac: 0.5, triggerKind: 'price_below', triggerPx: 1900 });
+      getLadderWithRungs.mockResolvedValue(ladder({ title: TREND }, [reduce]));
+      loadPosition.mockResolvedValue({ coin: 'ETH', side: 'long', sz: 1, avgEntry: 2000 });
+      await fire();
+      expect(fetchTrendStance).not.toHaveBeenCalled();
+      expect(claimRungFire).toHaveBeenCalled();
+    });
+
+    it('never reads the stance for a non-trend ladder', async () => {
+      await fire();
+      expect(fetchTrendStance).not.toHaveBeenCalled();
+      expect(claimRungFire).toHaveBeenCalled();
+    });
+
+    it('skips a late open once the mark is past a pending management trigger (trend-entry-overrun)', async () => {
+      const plan = [openRung({ triggerPx: 1980 }), openRung({ id: 'r2', seq: 2, action: 'reduce', reduceFrac: 0.4, triggerPx: 1990, cloid: 'L1:r2' })];
+      getLadderWithRungs.mockResolvedValue(ladder({ title: TREND }, plan));
+      fetchTrendStance.mockResolvedValue(stance('bullish'));
+      expect((await fire()).skipped).toBe('trend-entry-overrun'); // mark 2000 ≥ reduce trigger 1990 > open trigger 1980
+      expect(claimRungFire).not.toHaveBeenCalled();
+    });
   });
 
   it('skips a rung that is not pending', async () => {

@@ -21,6 +21,7 @@ import { computeHtfExitIndicators } from './ladder-htf-exit-service';
 import { checkCircuitBreaker } from '@/lib/risk/circuit-breaker-service';
 import { performLadderRungFire, type LadderFireResult } from './ladder-fire-service';
 import type { LadderWithRungs } from './ladder-types';
+import { isTrendEntryOverrun, isTrendEntryRung } from './trend-entry-gate-business-logic';
 import { fetchCandles } from '@/lib/hyperliquid/candle-service';
 import type { CandleInterval } from '@/lib/hyperliquid/candle-service-business-logic';
 
@@ -147,8 +148,16 @@ export async function runLadderWatchTick(args: { now: number; skipLadderIds?: Re
     for (const e of evals) {
       if (!e.conditionMet) continue;
       rungsMet++;
+      // A trend open/add whose completed close is already past a pending later trigger
+      // must not fire: those rungs are met on this same tick and would run right after the
+      // fill. The fire path re-checks against the fresh mark (guard 5a), which can differ.
+      const rung = l.rungs.find((r) => r.id === e.rungId);
+      const close = rung ? snapshots[rung.coin.toUpperCase()]?.completedClose : undefined;
+      const overrun = rung != null && isTrendEntryRung(l.title, rung) && close != null && isTrendEntryOverrun(l.rungs, rung, close, args.now);
       // performLadderRungFire owns ALL the safety (claim, precondition, guards, kill-switch).
-      const result = await performLadderRungFire({ ladderId: l.id, rungId: e.rungId, now: args.now });
+      const result: LadderFireResult = overrun
+        ? { fired: false, skipped: 'trend-entry-overrun' }
+        : await performLadderRungFire({ ladderId: l.id, rungId: e.rungId, now: args.now });
       if (result.fired) rungsFired++;
       fires.push({ ladderId: l.id, rungId: e.rungId, result });
     }

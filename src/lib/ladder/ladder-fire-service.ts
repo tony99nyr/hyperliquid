@@ -10,9 +10,11 @@
  * Guard stack, in order (each fail-closed; on doubt, SKIP — never fire):
  *   1. ladder exists, status='armed', not expired (else disarm-on-expiry), not archived (else disarm)
  *   2. author='operator' (a scout ladder can NEVER fire — defense-in-depth w/ DB CHECK)
- *   3. rung exists + status='pending'
+ *   3. rung exists + status='pending'; an open/add is past neither its entry deadline
+ *      nor (on a trend-follow ladder) a paused 8h stance: unreadable, absent or flipped
  *   4. precondition snapshot still matches (§3.7) — any live-state drift → auto-disarm
  *   5. fresh mark and live exposure reads before the claim; bad data stays retryable.
+ *      5a: a trend-follow open/add past a pending later trigger skips (overrun).
  *   6. ATOMIC claim via ladder_fires.dedupe_key — a double-fire gets claimed=false.
  *      An OCO 'open' rung claims its whole group atomically (claim_oco_ladder_fire,
  *      migration 0045), so concurrent ticks can never fire both straddle legs. A
@@ -67,6 +69,8 @@ import { findAllStops } from '@/lib/trading/stop-order-service';
 import type { CanonicalFill, OrderSide } from '@/types/fill';
 import type { Position } from '@/types/position';
 import { fireStopMove } from './ladder-stop-move-service';
+import { fetchTrendStance } from './trend-stance-service';
+import { isTrendEntryOverrun, isTrendEntryRung, trendEntryPauseReason } from './trend-entry-gate-business-logic';
 
 export interface LadderFireResult {
   fired: boolean;
@@ -169,6 +173,12 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
   // 3b) Entry deadline (same predicate as the watcher): an open/add past its
   // triggerMeta.entryDeadlineMs never enters. Restrictive only; no claim is spent.
   if (entryGateClosed(rung, now)) return skip('past-entry-deadline');
+  // 3c) Trend entry pause: a trend-follow open/add enters only on a readable stance that
+  // has not flipped. Restrictive only (exits and stop moves never wait); no claim is spent.
+  if (isTrendEntryRung(ladder.title, rung)) {
+    const pause = trendEntryPauseReason(rung.coin, await fetchTrendStance(now));
+    if (pause) return skip(pause);
+  }
 
   // 4) Precondition re-check (§3.7): re-derive the snapshot from CURRENT live state and
   // compare. Any drift (side flip, position vanished, leverage change) → auto-disarm.
@@ -193,6 +203,11 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
   const mids = await fetchAllMids(validateEnv().HL_NETWORK, { uncached: true });
   const markPx = mids[coin];
   if (!Number.isFinite(markPx) || markPx <= 0) return skip('bad-mark');
+  // 5a) A trend open or add never fires past its own plan (a late fill after a pause
+  // would collapse the ladder on the same tick). Restrictive only; no claim is spent.
+  if (isTrendEntryRung(ladder.title, rung) && isTrendEntryOverrun(ladder.rungs, rung, markPx, now)) {
+    return skip('trend-entry-overrun');
+  }
 
   let liveAddPosition: HlPosition | null = null;
   let preClaimPositionSize: number | null = null;

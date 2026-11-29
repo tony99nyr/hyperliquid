@@ -41,7 +41,9 @@ liquidation, total notional and loss caps). Arm-time breaches block the arm.
    `src/lib/ladder/CLAUDE.md`): operator author only, precondition-drift
    re-check, fresh mark before the claim, circuit breaker and book-heat gates on
    live opens/adds, the add-coverage gate, and an atomic bracket (a fill without a
-   confirmed resting stop is flattened).
+   confirmed resting stop is flattened). A trend-follow ladder's opens/adds also
+   wait for a readable 8h stance that has not flipped (guard 3c, added
+   2026-11-29): a stance outage pauses entries, and exits still fire.
 4. **Arm-time caps.** The fire path re-reads the persisted row, never the request,
    so a fire cannot exceed what the operator consented to.
 5. **Atomic claims.** One fire per rung via the `ladder_fires` dedupe key. OCO
