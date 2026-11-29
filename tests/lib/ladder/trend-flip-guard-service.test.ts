@@ -103,7 +103,7 @@ describe('runTrendFlipGuard stance outage alert', () => {
     await tick(6);
     await tick(7);
     expect(pages()).toHaveLength(2);
-    expect(pages()[1]).toContain('no pending trend entry lacks');
+    expect(pages()[1]).toContain('no trend entry that can still fire lacks');
     expect(disarmLadder).not.toHaveBeenCalled();
   });
 
@@ -279,6 +279,17 @@ describe('runTrendFlipGuard stance outage alert', () => {
     expect((await tick(3)).disarmed).toEqual([{ ladderId: 'ladder-1-uuid', reason: expect.stringContaining('BTC 8h stance left bullish') }]);
   });
 
+  it('leaves a pending entry past its deadline out of the outage count', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open', status: 'pending', triggerMeta: { entryDeadlineMs: NOW } }] },
+    ] as never);
+    vi.mocked(fetchTrendStance).mockResolvedValue(null);
+    for (let n = 0; n <= 3; n++) await tick(n);
+    vi.mocked(fetchTrendStance).mockResolvedValue(snapshot('btc')); // readable, but no ETH entry
+    for (let n = 4; n <= 7; n++) await tick(n);
+    expect(pages()).toEqual([]);
+  });
+
   it('closes an unreadable outage without claiming a recovery when the last pending entry leaves', async () => {
     const fired = { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open', status: 'fired' }] };
     const pending = { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC', action: 'open', status: 'pending' }] };
@@ -290,7 +301,7 @@ describe('runTrendFlipGuard stance outage alert', () => {
     vi.mocked(listLaddersWithRungs).mockResolvedValue([fired] as never); // the pending ladder expired
     await tick(3);
     expect(pages()).toHaveLength(2);
-    expect(pages()[1]).toContain('no armed trend ladder has a pending entry now');
+    expect(pages()[1]).toContain('no armed trend ladder has an entry that can still fire now');
     expect(pages()[1]).toContain('still unreadable');
   });
 

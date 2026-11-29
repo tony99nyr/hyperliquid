@@ -10,7 +10,7 @@
  * "cannot verify" — the guard disarms nothing (never treats an outage as a flip), but
  * the fire path pauses the ladder's open/add rungs until the stance reads again
  * (guard 3c, trend-entry-gate-business-logic.ts), and the guard sends one alert per
- * outage, so the operator knows the armed trend ladders with a pending entry are unguarded. The outage state
+ * outage, so the operator knows the armed trend ladders with an entry that can still fire are unguarded. The outage state
  * lives on a scout_heartbeat row (source 'trend-stance'), so the cron's separate
  * instances share it. Runs from the ladder-watch cron, .catch'd.
  * **This service can never fire, open, or close anything.**
@@ -19,7 +19,7 @@
 import 'server-only';
 import { listLaddersWithRungs, disarmLadder } from './ladder-service';
 import { fetchTrendStance, stanceFor, TREND_BULLISH_CONF_MIN, type TrendStanceSnapshot } from './trend-stance-service';
-import type { LadderWithRungs } from './ladder-types';
+import { entryGateClosed, type LadderWithRungs } from './ladder-types';
 import { isTrendLadderTitle, plain } from './trend-alert-business-logic';
 import { isRegimeFlipped } from './trend-entry-gate-business-logic';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
@@ -81,9 +81,9 @@ async function trackStanceOutage(unguardedCount: number, armedCount: number, now
               ? `The stance reads, but has no entry for their coin: check the iamrossi stance route.`
               : `Check IAMROSSI_STANCE_URL / IAMROSSI_STANCE_TOKEN and the iamrossi stance route.`)
           : step.alert === 'up' && stanceRead
-            ? `✅ Trend flip guard: no pending trend entry lacks the iamrossi 8h stance now, so the outage pauses no entry; any remaining entry may fire where the stance is still bullish.`
+            ? `✅ Trend flip guard: no trend entry that can still fire lacks the iamrossi 8h stance now, so the outage pauses no entry; any remaining entry may fire where the stance is still bullish.`
             : step.alert === 'up'
-              ? `✅ Trend flip guard: no armed trend ladder has a pending entry now, so the outage pauses no entry. The stance is still unreadable, so a flip will not disarm the armed ones.`
+              ? `✅ Trend flip guard: no armed trend ladder has an entry that can still fire now, so the outage pauses no entry. The stance is still unreadable, so a flip will not disarm the armed ones.`
               : `✅ Trend flip guard: no armed trend ladder has an entry rung now, so the stance outage no longer leaves one unguarded (the stance was not checked again).`;
       if (!(await sendDiscord(msg, 'HL Ladder Guard'))) return; // the next tick sends again
     }
@@ -129,16 +129,16 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
 
   // Null also covers a missing or malformed URL/token: an armed trend ladder with no
   // readable stance is unguarded, whatever the cause.
-  // The outage counts only the ladders with a pending entry: a fired or cancelled
-  // entry has nothing left for the stance to hold back.
+  // The outage counts only the ladders with an entry that can still fire: a fired,
+  // cancelled or past-deadline entry has nothing left for the stance to hold back.
   const snapshot = await fetchTrendStance(now);
   if (!snapshot) {
     summary.stanceUnreadable = true;
-    await trackStanceOutage(armed.filter((l) => guardedCoins(l.rungs.filter(isPending)).length > 0).length, armed.length, now, false);
+    await trackStanceOutage(armed.filter((l) => guardedCoins(l.rungs.filter((r) => canStillEnter(r, now))).length > 0).length, armed.length, now, false);
     return summary;
   }
   // A readable snapshot without a ladder's coin leaves that ladder unguarded too.
-  const unguarded = armed.filter((l) => guardedCoins(l.rungs.filter(isPending)).some((coin) => !stanceFor(snapshot, coin))).length;
+  const unguarded = armed.filter((l) => guardedCoins(l.rungs.filter((r) => canStillEnter(r, now))).some((coin) => !stanceFor(snapshot, coin))).length;
 
   await disarmFlipped(armed, snapshot, summary, now);
   // After the disarms, so an outage alert never delays one.
@@ -146,14 +146,15 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
   return summary;
 }
 
-const isPending = (r: LadderWithRungs['rungs'][number]): boolean => r.status === 'pending';
+/** A pending rung whose entry deadline has not passed: only such an entry can still fire. */
+const canStillEnter = (r: LadderWithRungs['rungs'][number], now: number): boolean => r.status === 'pending' && !entryGateClosed(r, now);
 
 /**
  * The coins whose stance a trend ladder's entry thesis rests on: those of its open and
  * add rungs, the rungs that guard 3c checks, each on its own coin. A ladder with no
  * entry rung gets none: it has no entry thesis for a flip to end, only an exit to manage.
  * The disarm decision passes the rungs of every status (a fired entry's position still
- * rests on the thesis). The outage count passes only the pending ones.
+ * rests on the thesis). The outage count passes only the entries that can still fire.
  */
 function guardedCoins(rungs: LadderWithRungs['rungs']): string[] {
   const coins = rungs.filter((r) => r.action === 'open' || r.action === 'add').map((r) => (r.coin ?? '').toUpperCase());
