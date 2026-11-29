@@ -20,7 +20,7 @@ import { listLaddersWithRungs, disarmLadder } from '@/lib/ladder/ladder-service'
 import { fetchTrendStance, type TrendStanceSnapshot } from '@/lib/ladder/trend-stance-service';
 import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
-import { runTrendFlipGuard } from '@/lib/ladder/trend-flip-guard-service';
+import { clearDisarmFailedAlerts, runTrendFlipGuard } from '@/lib/ladder/trend-flip-guard-service';
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0);
 const TICK = 5 * 60_000; // a coarse tick keeps the debounce arithmetic short
@@ -70,6 +70,7 @@ function fakeTable() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearDisarmFailedAlerts();
   row = null;
   afterRead = null;
   vi.mocked(sendDiscord).mockResolvedValue(true);
@@ -161,6 +162,42 @@ describe('runTrendFlipGuard stance outage alert', () => {
     expect(summary.disarmFailed).toEqual([{ ladderId: 'ladder-1-uuid', error: 'db down' }]);
     expect(disarmLadder).toHaveBeenCalledWith('ladder-2-uuid', expect.stringContaining('trend-flip'));
     expect(pages().some((p) => p.includes('ladder-2'))).toBe(true);
+  });
+
+  it('sends one alert for the failed disarms of a tick, retries a failed send, then waits 30 min', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h\n**fake** [fix](https://x.example)', rungs: [{ coin: 'ETH' }] },
+      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC' }] },
+    ] as never);
+    const bearish = { ...snapshot('eth').stances[0], regime: 'bearish' };
+    vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [bearish, { ...bearish, asset: 'btc' }] });
+    const down = new Error('db down');
+    for (let i = 0; i < 8; i++) vi.mocked(disarmLadder).mockRejectedValueOnce(down);
+    const failedPages = () => pages().filter((p) => p.startsWith('🛑 DISARM BY HAND'));
+
+    vi.mocked(sendDiscord).mockResolvedValueOnce(false);
+    await tick(0); // the send fails
+    await tick(1); // so the next tick sends again
+    expect(failedPages()).toHaveLength(2);
+    expect(failedPages()[1]).toContain('ladder-1');
+    expect(failedPages()[1]).toContain('ladder-2');
+    expect(failedPages()[1]).not.toMatch(/\*\*|\[fix\]\(|https:\/\//); // the title cannot add markdown or a link
+    await tick(2); // still failing 5 min after the delivered alert: no repeat
+    expect(failedPages()).toHaveLength(2);
+    await tick(7); // 30 min after the delivered alert: alert again
+    expect(failedPages()).toHaveLength(3);
+  });
+
+  it('keeps the 30 min throttle when the stance turns bullish and flips again', async () => {
+    const bearish = { ...snapshot('eth'), stances: [{ ...snapshot('eth').stances[0], regime: 'bearish' }] };
+    const down = new Error('db down');
+    vi.mocked(disarmLadder).mockRejectedValueOnce(down).mockRejectedValueOnce(down);
+    const failedPages = () => pages().filter((p) => p.startsWith('🛑 DISARM BY HAND'));
+    vi.mocked(fetchTrendStance).mockResolvedValueOnce(bearish).mockResolvedValueOnce(snapshot('eth')).mockResolvedValueOnce(bearish);
+    await tick(0); // flip, disarm fails: alert
+    await tick(1); // bullish again: no disarm
+    await tick(2); // flips again, disarm fails, 10 min after the alert: no repeat
+    expect(failedPages()).toHaveLength(1);
   });
 
   it('moves on from a row with a null status', async () => {

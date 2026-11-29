@@ -35,6 +35,15 @@ export interface TrendFlipGuardSummary {
   disarmFailed: { ladderId: string; error: string }[];
 }
 
+/** One failed-disarm alert per ladder per this window, on one instance. */
+const DISARM_FAILED_ALERT_MS = 30 * 60_000;
+const disarmFailedAlertAt = new Map<string, number>();
+
+/** Test hook: forgets the failed-disarm alerts this instance sent. */
+export function clearDisarmFailedAlerts(): void {
+  disarmFailedAlertAt.clear();
+}
+
 /** The scout_heartbeat row that holds the stance outage state across cron instances. */
 export const STANCE_OUTAGE_SOURCE = 'trend-stance';
 
@@ -135,7 +144,7 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
   // A readable snapshot without a ladder's coin leaves that ladder unguarded too.
   const unguarded = armed.filter((l) => !stanceFor(snapshot, l.rungs[0]?.coin ?? '')).length;
 
-  await disarmFlipped(armed, snapshot, summary);
+  await disarmFlipped(armed, snapshot, summary, now);
   // After the disarms, so an outage alert never delays one.
   await trackStanceOutage(unguarded, armed.length, now, true);
   return summary;
@@ -143,21 +152,62 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
 
 /**
  * Disarm each flipped ladder. A throw on one ladder does not skip the others: the
- * summary records it in disarmFailed, so the cron log keeps the disarms that worked.
+ * summary records it in disarmFailed, so the cron log keeps the disarms that worked
+ * and the cron route keeps the ladder out of this tick's fire pass. A ladder whose
+ * disarm failed stays armed, so the operator gets one Discord alert to disarm it by
+ * hand, sent after every disarm (an alert never delays one).
  */
 async function disarmFlipped(
   armed: LadderWithRungs[],
   snapshot: TrendStanceSnapshot,
   summary: TrendFlipGuardSummary,
+  now: number,
 ): Promise<void> {
+  const failed: { ladder: LadderWithRungs; error: string }[] = [];
+  // Forget a ladder that left the armed list (disarmed by hand, expired): a re-arm alerts again.
+  const armedIds = new Set(armed.map((l) => l.id));
+  for (const id of disarmFailedAlertAt.keys()) if (!armedIds.has(id)) disarmFailedAlertAt.delete(id);
   for (const ladder of armed) {
     try {
       await disarmIfFlipped(ladder, snapshot, summary);
+      // Disarmed: a failure after a re-arm alerts again.
+      if (summary.disarmed.some((d) => d.ladderId === ladder.id)) disarmFailedAlertAt.delete(ladder.id);
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       console.warn(`trend-flip-guard: disarm of ${ladder.id} failed: ${error}`);
       summary.disarmFailed.push({ ladderId: ladder.id, error });
+      failed.push({ ladder, error });
     }
+  }
+  await alertDisarmFailed(failed, now).catch(() => {}); // the fire-pass skip never depends on it
+}
+
+/** Discord-safe text: no newlines, markdown or clickable link, and bounded, so the action line stays first and whole. */
+const plain = (text: string, max: number): string => text.replace(/[\r\n`*_~|<>\\[\]()]/g, ' ').replace(/:\/\//g, ': ').slice(0, max);
+
+/**
+ * One Discord message for this tick's failed disarms, so a database outage costs one
+ * send, not one per ladder. Each ladder is in it at most once per 30 min on an
+ * instance (the guard retries every tick). A ladder's slot is taken before the send
+ * and given back if the send fails, so the next tick tries again.
+ */
+async function alertDisarmFailed(failed: { ladder: LadderWithRungs; error: string }[], now: number): Promise<void> {
+  const due = failed.filter(({ ladder }) => {
+    const last = disarmFailedAlertAt.get(ladder.id);
+    return last === undefined || now - last >= DISARM_FAILED_ALERT_MS;
+  });
+  if (due.length === 0) return;
+  // Only the ladders with a full line take a slot: the rest get one on a later tick.
+  const named = due.slice(0, 5);
+  const lines = named.map(({ ladder, error }) => `• ${ladder.id.slice(0, 8)} "${plain(ladder.title, 60)}": ${plain(error, 120)}`);
+  const rest = failed.filter((f) => !named.includes(f)).map(({ ladder }) => ladder.id.slice(0, 8));
+  const more = rest.length > 0 ? `\n• and ${rest.length} more: ${rest.slice(0, 40).join(', ')}${rest.length > 40 ? ', …' : ''}` : '';
+  const msg =
+    `🛑 DISARM BY HAND: the 8h stance flipped, but the auto-disarm FAILED for ${failed.length} trend ladder(s). ` +
+    `They are STILL ARMED. The watcher skips them only on ticks that see the flip.\n${lines.join('\n')}${more}`;
+  for (const { ladder } of named) disarmFailedAlertAt.set(ladder.id, now);
+  if (!(await sendDiscord(msg, 'HL Ladder Guard').catch(() => false))) {
+    for (const { ladder } of named) disarmFailedAlertAt.delete(ladder.id);
   }
 }
 
