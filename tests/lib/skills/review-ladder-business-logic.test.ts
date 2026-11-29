@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { reviewLadder, rubricSignalScore, RUBRIC_SIGNAL_MAX_AGE_MS, type LadderReviewContext } from '@/lib/skills/review-ladder-business-logic';
+import { netLivePositions, readableStopCoins, reviewLadder, rubricSignalScore, RUBRIC_SIGNAL_MAX_AGE_MS, type LadderReviewContext } from '@/lib/skills/review-ladder-business-logic';
 import type { LadderRung, LadderWithRungs, RungAction } from '@/lib/ladder/ladder-types';
 
 const NOW = 1_700_000_000_000;
@@ -192,5 +192,37 @@ describe('rewardRisk — nearest target is side-aware', () => {
     const sc = reviewLadder(shortLadder, { ...ctx, midByCoin: { HYPE: 1750 } });
     const rr = sc.upsidePillars.find((p) => p.key === 'rr')!;
     expect(rr.note).toMatch(/1670/); // nearest, NOT 1590
+  });
+});
+
+describe('netLivePositions — the live ledger as HL nets it', () => {
+  it('sums the sessions on one coin, size-weighting the entry', () => {
+    expect(netLivePositions([
+      { coin: 'eth', side: 'long', sz: 1, entryPx: 100 },
+      { coin: 'ETH', side: 'long', sz: 3, entryPx: 200 },
+    ])).toEqual({ ETH: { side: 'long', sz: 4, entryPx: 175 } });
+  });
+  it('leaves out a coin with rows on both sides', () => {
+    expect(netLivePositions([
+      { coin: 'BTC', side: 'long', sz: 1, entryPx: 1 },
+      { coin: 'BTC', side: 'short', sz: 1, entryPx: 1 },
+    ])).toEqual({});
+  });
+});
+
+describe('readableStopCoins — proves the local HL account is the production one', () => {
+  const ledger = { ETH: { side: 'long' as const, sz: 0.3, entryPx: 3000 }, BTC: { side: 'short' as const, sz: 0.01, entryPx: 90000 } };
+  it('reads a coin whose HL position matches the ledger, within float rounding', () => {
+    expect(readableStopCoins(['ETH'], ledger, [{ coin: 'ETH', side: 'long', size: 0.1 + 0.2 }])).toEqual({ readable: ['ETH'], fallback: [] });
+  });
+  it('falls back for another size, another side, no HL position or no ledger row', () => {
+    const hl = [
+      { coin: 'ETH', side: 'long' as const, size: 0.31 },
+      { coin: 'BTC', side: 'long' as const, size: 0.01 },
+    ];
+    expect(readableStopCoins(['ETH', 'BTC', 'SOL', 'HYPE'], { ...ledger, SOL: { side: 'long', sz: 5, entryPx: 1 } }, hl)).toEqual({
+      readable: [],
+      fallback: ['ETH', 'BTC', 'SOL', 'HYPE'],
+    });
   });
 });

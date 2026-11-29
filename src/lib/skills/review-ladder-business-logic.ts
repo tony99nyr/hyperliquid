@@ -89,6 +89,59 @@ export interface LadderReviewContext {
 /** Freshness window inside which a rubric row may stand in for the signal score. */
 export const RUBRIC_SIGNAL_MAX_AGE_MS = 24 * 3_600_000;
 
+export interface LivePosition {
+  sz: number;
+  entryPx: number;
+  side: 'long' | 'short';
+}
+
+/**
+ * Nets the LIVE-session ledger rows into one position per coin, as HL nets them into
+ * one account position: signed size summed, entry price size-weighted. A coin whose
+ * rows net to 0 or sit on both sides is left out (no single position to compare).
+ */
+export function netLivePositions(
+  rows: ReadonlyArray<{ coin: string; side: 'long' | 'short'; sz: number; entryPx: number }>,
+): Record<string, LivePosition> {
+  const byCoin = new Map<string, Array<{ side: 'long' | 'short'; sz: number; entryPx: number }>>();
+  for (const r of rows) {
+    if (!(r.sz > 0)) continue;
+    const c = r.coin.toUpperCase();
+    byCoin.set(c, [...(byCoin.get(c) ?? []), r]);
+  }
+  const out: Record<string, LivePosition> = {};
+  for (const [coin, list] of byCoin) {
+    const side = list[0].side;
+    if (list.some((r) => r.side !== side)) continue;
+    const sz = list.reduce((t, r) => t + r.sz, 0);
+    out[coin] = { sz, side, entryPx: list.reduce((t, r) => t + r.sz * r.entryPx, 0) / sz };
+  }
+  return out;
+}
+
+/**
+ * Which fired coins may take a stop read from the LOCAL HL account. review-ladder
+ * reads HL with the local HL_ACCOUNT_ADDRESS, which can differ from production, so a
+ * coin is readable only when its HL position has the side and size (relative
+ * tolerance 1e-6) of the production ledger. Only then may a missing stop count as
+ * NAKED; every other coin falls back to the arm-time projection.
+ */
+export function readableStopCoins(
+  firedCoins: Iterable<string>,
+  ledger: Readonly<Record<string, LivePosition>>,
+  hl: ReadonlyArray<{ coin: string; side: 'long' | 'short'; size: number }>,
+): { readable: string[]; fallback: string[] } {
+  const readable: string[] = [];
+  const fallback: string[] = [];
+  for (const coin of firedCoins) {
+    const want = ledger[coin];
+    const got = hl.find((p) => p.coin.toUpperCase() === coin);
+    const match = want && got && got.side === want.side && Math.abs(got.size - want.sz) <= want.sz * 1e-6;
+    (match ? readable : fallback).push(coin);
+  }
+  return { readable, fallback };
+}
+
 /**
  * Map a rubric `opportunity` (0-100, ADR-0006) onto the 0-10 signal score — the
  * deterministic stand-in for the judgment pillar when the operator hasn't hand-scored.
