@@ -16,10 +16,12 @@ import { parseArgs, optionalNumber, header, line, run } from './_skill-runtime';
 import { listLaddersWithRungs, getLadderWithRungs } from '@/lib/ladder/ladder-service';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
 import { reviewLadder, rubricSignalScore, type LadderReviewScorecard } from '@/lib/skills/review-ladder-business-logic';
-import { fetchAllMids, fetchMetaAndAssetCtxs } from '@/lib/hyperliquid/hyperliquid-info-service';
+import { fetchAllMids, fetchClearinghouseState, fetchMetaAndAssetCtxs } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { fetchCandles } from '@/lib/hyperliquid/candle-service';
 import { validateEnv } from '@/lib/env/env';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
+import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
+import { findOpenStop } from '@/lib/trading/stop-order-service';
 import type { LadderWithRungs } from '@/lib/ladder/ladder-types';
 
 const bar = (score: number): string => '█'.repeat(Math.round(score)) + '░'.repeat(10 - Math.round(score));
@@ -95,7 +97,7 @@ run(async () => {
   // LIVE resting stops for coins whose entry rung has FIRED — the real exchange order
   // supersedes the arm-time projection (the fire path derives the stop off the FILL, and
   // the operator may have tightened it since; scoring the projection produced false magnet
-  // flags). Read via the cockpit stops endpoint (the signing deployment). Semantics for the
+  // flags). Read straight from HL (read-only, HL_ACCOUNT_ADDRESS). Semantics for the
   // pure layer: number = live stop; null = read OK but NO stop (naked — blocker); key
   // absent = unreadable → projection fallback. Fail-soft on any error.
   const liveStopByCoin: Record<string, number | null> = {};
@@ -116,20 +118,23 @@ run(async () => {
         }
       }
     } catch { /* fail-soft — live read omitted */ }
-    const base = process.env.COCKPIT_BASE_URL ?? 'https://hyperliquid-rouge.vercel.app';
-    const adminSecret = process.env.ADMIN_SECRET;
-    if (adminSecret) {
-      for (const coin of firedCoins) {
-        try {
-          const res = await fetch(`${base}/api/cockpit/position-stop?coin=${coin}`, { headers: { Authorization: `Bearer ${adminSecret}` }, signal: AbortSignal.timeout(8000) });
-          if (!res.ok) continue; // unreadable → projection fallback
-          const j = (await res.json()) as { ok?: boolean; stop?: { triggerPx?: number } | null };
-          if (j.ok === false) continue;
-          liveStopByCoin[coin] = j.stop?.triggerPx != null && j.stop.triggerPx > 0 ? j.stop.triggerPx : null;
-        } catch { /* unreadable → projection fallback */ }
-      }
+    // The resting stop, read straight from HL (read-only), as /api/cockpit/position-stop
+    // does. The script does not call production: the cockpit API sits behind Cloudflare
+    // Access, which a local script cannot pass (P1.9). The local account and network can
+    // differ from production, so "no stop" counts only for a coin that this account holds
+    // on mainnet; any other coin stays unreadable (projection), never a false NAKED.
+    const address = getHlAccountAddress();
+    if (address && validateEnv().HL_NETWORK === 'mainnet') {
+      try {
+        const held = new Set((await fetchClearinghouseState(address, { uncached: true })).positions.map((p) => p.coin.toUpperCase()));
+        for (const coin of firedCoins) {
+          if (!held.has(coin)) continue;
+          const triggerPx = (await findOpenStop(coin))?.triggerPx ?? null;
+          liveStopByCoin[coin] = triggerPx != null && triggerPx > 0 ? triggerPx : null;
+        }
+      } catch { /* unreadable → projection fallback */ }
     } else {
-      line('(fired rung(s) present but no ADMIN_SECRET — stop pillar uses the arm-time projection)');
+      line('(fired rung(s) present but no mainnet HL_ACCOUNT_ADDRESS — stop pillar uses the arm-time projection)');
     }
   }
 

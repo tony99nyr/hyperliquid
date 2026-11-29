@@ -35,6 +35,28 @@ NAS or desktop cannot move money.
 | **healthchecks.io** | Dead-man's-switch on the ladder-watch pings. | You lose the dead-watcher page; check cron-job.org history manually. |
 | **Supabase** | The shared DB + realtime the cockpit renders from. | Cockpit goes stale; HL-side stops unaffected. |
 
+**Cloudflare Access (P1.9).** The cockpit is served on `hl.iamrossi.com` behind its own
+Access application (Tony's email, one-time PIN). Vercel Hobby cannot protect the production
+`*.vercel.app` URL, so `src/proxy.ts` checks the Access JWT on every request. The rules are
+in `src/lib/infrastructure/auth/access-gate-business-logic.ts`. Production env:
+
+- `HL_ACCESS_MODE`: `off` (unset), `report` (log each failed check as `[access] ...`, refuse
+  nothing) or `enforce` (API calls get 403, and a page on another host goes to the same path
+  on `hl.iamrossi.com`). An unknown value means `enforce`.
+- `HL_ACCESS_AUD`: the AUD of the hl Access application.
+- `HL_ACCESS_ADMIN_EMAILS`: the allowed sign-in emails, comma-separated.
+- `HL_ACCESS_HOST`: optional, default `hl.iamrossi.com`.
+
+The check skips `/api/cron/*` and `/api/agent/action`: those keep their bearer secrets, and
+their callers keep using the `vercel.app` URL. The PIN gate stays as a second layer.
+Under enforce, `/api/cockpit/risk-exit` takes only a signed-in browser: its cron-bearer path
+no longer works from outside (no machine calls it today). No script calls a checked
+route; `review-ladder` reads the resting stop straight from HL.
+
+If the cockpit returns 503 to every request under enforce, the proxy cannot load the Access
+keys. The HL stops and the exempt crons still run. Set `HL_ACCESS_MODE=off` in Vercel
+production and redeploy, then find the cause.
+
 **Cron heartbeats.** The auto-exit and reconcile routes write `scout_heartbeat` rows
 (`source` = `auto-exit-cron` and `reconcile`). The ladder-watch tick pages Discord when a
 row is older than 30 min (re-page at most every 6h). `desk-review` also flags them STALE.
