@@ -17,6 +17,9 @@ import type { CreateLadderInput } from './ladder-service';
 /** Title prefix — the dedupe key AND the ledger's setup-type tag. Keep stable. */
 export const TREND_TITLE_PREFIX = 'trend-follow';
 
+/** Discord-safe text: no newlines, markdown or clickable link, and bounded, so an alert line stays first and whole. */
+export const plain = (text: string, max: number): string => text.replace(/[\r\n`*_~|<>\\[\]()]/g, ' ').replace(/:\/\//g, ': ').slice(0, max);
+
 /**
  * ANCHORED match for auto-drafted trend titles (`ETH trend-follow long — …`).
  * The flip guard auto-DISARMS on this — a loose substring would let an operator's

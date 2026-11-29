@@ -20,7 +20,7 @@ import 'server-only';
 import { listLaddersWithRungs, disarmLadder } from './ladder-service';
 import { fetchTrendStance, stanceFor, TREND_BULLISH_CONF_MIN, type TrendStanceSnapshot } from './trend-stance-service';
 import type { LadderWithRungs } from './ladder-types';
-import { isTrendLadderTitle } from './trend-alert-business-logic';
+import { isTrendLadderTitle, plain } from './trend-alert-business-logic';
 import { isRegimeFlipped } from './trend-entry-gate-business-logic';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { getActiveSession } from '@/lib/cockpit/session-service';
@@ -183,9 +183,6 @@ async function disarmFlipped(
   }
   await alertDisarmFailed(failed, now).catch(() => {}); // the fire-pass skip never depends on it
 }
-
-/** Discord-safe text: no newlines, markdown or clickable link, and bounded, so the action line stays first and whole. */
-const plain = (text: string, max: number): string => text.replace(/[\r\n`*_~|<>\\[\]()]/g, ' ').replace(/:\/\//g, ': ').slice(0, max);
 
 /**
  * One Discord message for this tick's failed disarms, so a database outage costs one

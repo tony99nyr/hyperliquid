@@ -66,11 +66,13 @@ const disarmLadder = vi.fn();
 const fetchCandles = vi.fn();
 const performLadderRungFire = vi.fn();
 const computeHtfExitIndicators = vi.fn();
+const alertHeldTrendEntries = vi.fn(async () => {});
 
 vi.mock('@/lib/ladder/ladder-flags', () => ({ isLadderAutofireEnabled: (...a: unknown[]) => isLadderAutofireEnabled(...a) }));
 vi.mock('@/lib/ladder/ladder-service', () => ({ listLadders: (...a: unknown[]) => listLadders(...a), getLadderWithRungs: (...a: unknown[]) => getLadderWithRungs(...a), markLadderExpired: (...a: unknown[]) => markLadderExpired(...a), disarmLadder: (...a: unknown[]) => disarmLadder(...a) }));
 vi.mock('@/lib/hyperliquid/candle-service', () => ({ fetchCandles: (...a: unknown[]) => fetchCandles(...a) }));
 vi.mock('@/lib/ladder/ladder-fire-service', () => ({ performLadderRungFire: (...a: unknown[]) => performLadderRungFire(...a) }));
+vi.mock('@/lib/ladder/trend-entry-held-alert-service', () => ({ alertHeldTrendEntries: (...a: unknown[]) => alertHeldTrendEntries(...(a as [])) }));
 vi.mock('@/lib/ladder/ladder-htf-exit-service', () => ({ computeHtfExitIndicators: (...a: unknown[]) => computeHtfExitIndicators(...a) }));
 
 import { runLadderWatchTick } from '@/lib/ladder/ladder-watch-service';
@@ -210,6 +212,38 @@ describe('runLadderWatchTick', () => {
     const s = await runLadderWatchTick({ now: 0 }); // close 2050 ≥ open 2000 and ≥ reduce 2040
     expect(s.fires.find((f) => f.rungId === 'r1')?.result.skipped).toBe('trend-entry-overrun');
     expect(performLadderRungFire).not.toHaveBeenCalledWith(expect.objectContaining({ rungId: 'r1' }));
+    expect(alertHeldTrendEntries).toHaveBeenCalledWith([expect.objectContaining({ rungId: 'r1', reason: 'trend-entry-overrun', coin: 'ETH', action: 'open' })], 0);
+  });
+
+  it('passes a stance-held trend entry to the held note, and never a non-trend ladder or a non-trend reason', async () => {
+    getLadderWithRungs.mockResolvedValue({ ...ladder([openRung()]), title: 'ETH trend-follow long — 8h bullish 84%' });
+    performLadderRungFire.mockResolvedValue({ fired: false, skipped: 'trend-stance-flipped' });
+    await runLadderWatchTick({ now: 0 });
+    expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([expect.objectContaining({ rungId: 'r1', reason: 'trend-stance-flipped' })], 0);
+
+    performLadderRungFire.mockResolvedValue({ fired: false, skipped: 'book-heat-exceeded' });
+    await runLadderWatchTick({ now: 0 });
+    expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([], 0);
+
+    getLadderWithRungs.mockResolvedValue(ladder([openRung()])); // title 'T': not a trend ladder
+    performLadderRungFire.mockResolvedValue({ fired: false, skipped: 'trend-stance-flipped' });
+    await runLadderWatchTick({ now: 0 });
+    expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([], 0);
+  });
+
+  it('does not note its own overrun skip for a ladder of the other mode', async () => {
+    const reduce = openRung({ id: 'r2', seq: 2, action: 'reduce', reduceFrac: 0.4, triggerPx: 2040, cloid: 'L1:r2' });
+    getLadderWithRungs.mockResolvedValue({ ...ladder([openRung(), reduce]), mode: 'live', title: 'ETH trend-follow long — 8h bullish 84%' });
+    await runLadderWatchTick({ now: 0 }); // tests run in paper mode
+    expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([], 0);
+  });
+
+  it('still returns the tick summary when the held note throws', async () => {
+    getLadderWithRungs.mockResolvedValue({ ...ladder([openRung()]), title: 'ETH trend-follow long — 8h bullish 84%' });
+    performLadderRungFire.mockResolvedValue({ fired: false, skipped: 'trend-stance-flipped' });
+    alertHeldTrendEntries.mockRejectedValueOnce(new Error('db down'));
+    const s = await runLadderWatchTick({ now: 0 });
+    expect(s.rungsMet).toBe(1);
   });
 
   it('does NOT fire when the completed close is below the trigger', async () => {
