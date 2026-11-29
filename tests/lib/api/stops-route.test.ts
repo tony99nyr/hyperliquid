@@ -20,7 +20,7 @@ const req = () => ({ headers: { get: () => null } }) as unknown as NextRequest;
 beforeEach(() => {
   vi.clearAllMocks();
   verifyAdminAuth.mockResolvedValue(true);
-  findAllStops.mockResolvedValue({ ETH: { oid: 9, triggerPx: 1672, sz: 0.3 } });
+  findAllStops.mockResolvedValue({ stops: { ETH: { oid: 9, triggerPx: 1672, sz: 0.3 } }, unreadableCoins: ['BTC'] });
 });
 
 describe('GET /api/cockpit/stops', () => {
@@ -35,7 +35,7 @@ describe('GET /api/cockpit/stops', () => {
     const res = await GET(req());
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json).toEqual({ ok: true, stops: { ETH: { oid: 9, triggerPx: 1672, sz: 0.3 } } });
+    expect(json).toEqual({ ok: true, stops: { ETH: { oid: 9, triggerPx: 1672, sz: 0.3 } }, unreadableCoins: ['BTC'] });
   });
 
   it('502 when the HL read throws', async () => {

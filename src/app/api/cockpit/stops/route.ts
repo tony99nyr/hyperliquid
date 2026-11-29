@@ -18,7 +18,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
   try {
-    return NextResponse.json({ ok: true, stops: await findAllStops() });
+    return NextResponse.json({ ok: true, ...(await findAllStops()) });
   } catch (err) {
     return NextResponse.json({ ok: false, error: extractErrorMessage(err) }, { status: 502 });
   }

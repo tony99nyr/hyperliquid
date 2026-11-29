@@ -119,7 +119,7 @@ beforeEach(() => {
   setAdvisoryStop.mockResolvedValue(true);
   findOpenStop.mockResolvedValue(null);
   cancelStopOnHl.mockResolvedValue({ pushed: true });
-  findAllStops.mockResolvedValue({});
+  findAllStops.mockResolvedValue({ stops: {}, unreadableCoins: [] });
   checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 10_000, peakEquityUsd: 10_000, dayStartEquityUsd: 10_000 }); // fixtures risk $50/rung — equity high enough that the heat gate stays out of unrelated tests
   computeLiveEquity.mockResolvedValue(10_000); // fixtures risk $50/rung — keep the heat gate out of unrelated tests
   getTradingMode.mockReturnValue('paper');
@@ -340,6 +340,17 @@ describe('performLadderRungFire — execution', () => {
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
     await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(executeIntent).toHaveBeenCalledWith(expect.anything(), { forcePaper: false });
+  });
+
+  it('skips an entry when a held coin has an unreadable stop row (heat cannot be judged)', async () => {
+    getTradingMode.mockReturnValue('live');
+    getHlAccountAddress.mockReturnValue('0xabc');
+    getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'BTC', side: 'long', size: 0.1, entryPx: 90000 }] });
+    findAllStops.mockResolvedValue({ stops: {}, unreadableCoins: ['BTC'] });
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.skipped).toBe('cannot-verify-heat: unreadable stop row for BTC');
+    expect(executeIntent).not.toHaveBeenCalled();
   });
 
   it('a LIVE ladder with a target places a real BRACKET', async () => {

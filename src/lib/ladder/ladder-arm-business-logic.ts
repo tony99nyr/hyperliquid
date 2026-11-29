@@ -129,7 +129,7 @@ function triggerProblem(r: ArmRung): string | null {
 }
 
 /** Is the stop on the LOSS side of entry for the side? long stops BELOW, short ABOVE. */
-function stopOnLossSide(side: LadderSide, entryPx: number, stopPx: number): boolean {
+export function stopOnLossSide(side: LadderSide, entryPx: number, stopPx: number): boolean {
   return side === 'long' ? stopPx < entryPx : stopPx > entryPx;
 }
 

@@ -16,9 +16,10 @@
 
 import type { LadderSide, LadderWithRungs } from '@/lib/ladder/ladder-types';
 import { STOP_SLIPPAGE_TOL, worstStopFill, rungWorstCaseLoss, type LadderRiskRead } from '@/lib/ladder/ladder-risk-business-logic';
-import { resolveArmRung, validateLadderForArm, type ArmRung } from '@/lib/ladder/ladder-arm-business-logic';
+import { resolveArmRung, stopOnLossSide, validateLadderForArm, type ArmRung } from '@/lib/ladder/ladder-arm-business-logic';
 import { stopHygiene } from '@/lib/ladder/ladder-stop-hygiene-business-logic';
 import { resolveCoinMaxLeverage, MMR } from '@/lib/trading/leverage-business-logic';
+import type { StopCover } from '@/lib/trading/stop-order-service';
 
 /** A single scored category. `score` is 0-10 (higher = better: safer for risk pillars,
  *  more attractive for upside pillars). `lens` names the desk reviewer it represents. */
@@ -80,6 +81,9 @@ export interface LadderReviewContext {
    *  SUCCEEDED and there is NO resting stop (a naked live position — blocker!); key
    *  absent = unreadable → fall back to the projection, labeled as such. */
   liveStopByCoin?: Record<string, number | null>;
+  /** The live stop order behind each number in liveStopByCoin: its order side and size,
+   *  to check that it closes the live position. Absent = those checks are skipped. */
+  liveStopOrderByCoin?: Record<string, LiveStopOrder>;
   /** LIVE position (reconciled ledger) per coin, for fired ladders — feeds the
    *  mark-to-live worst case. Absent/null = unknown → live read omitted. */
   livePositionByCoin?: Record<string, { sz: number; entryPx: number; side: LadderSide } | null>;
@@ -88,6 +92,16 @@ export interface LadderReviewContext {
 
 /** Freshness window inside which a rubric row may stand in for the signal score. */
 export const RUBRIC_SIGNAL_MAX_AGE_MS = 24 * 3_600_000;
+
+/** The order side and size of the live resting stops of a coin (HL frontendOpenOrders). */
+export interface LiveStopOrder {
+  /** 'A' = sells (closes a long), 'B' = buys (closes a short). */
+  side: string;
+  /** The summed size of the coin's stops on that side. */
+  sz: number;
+  /** A position-attached stop: HL reports size 0 and it closes the whole position. */
+  isPositionTpsl: boolean;
+}
 
 export interface LivePosition {
   sz: number;
@@ -140,6 +154,59 @@ export function readableStopCoins(
     (match ? readable : fallback).push(coin);
   }
   return { readable, fallback };
+}
+
+type HlPositionRead = ReadonlyArray<{ coin: string; side: 'long' | 'short'; size: number }>;
+
+/**
+ * First pass of the live stop read for the fired coins. A coin takes its HL stop only
+ * when readableStopCoins proves the account and the stop read of the coin is complete.
+ * The live stop price is the widest trigger of the cover, so a pyramid with several
+ * stops is priced at its loosest.
+ * A readable coin with no stop goes to `noStop`: it is NAKED only after
+ * settleMissingStops sees the position again, because a stop that fired between the
+ * reads leaves no order and no position. Every other coin goes to `fallback`.
+ */
+export function firstLiveStopRead(
+  firedCoins: Iterable<string>,
+  ledger: Readonly<Record<string, LivePosition>>,
+  positions: HlPositionRead,
+  stops: Readonly<Record<string, { covers: Partial<Record<'A' | 'B', StopCover>> }>>,
+  unreadableStopCoins: readonly string[],
+): { liveStopByCoin: Record<string, number>; liveStopOrderByCoin: Record<string, LiveStopOrder>; noStop: string[]; fallback: string[] } {
+  const { readable, fallback } = readableStopCoins(firedCoins, ledger, positions);
+  const liveStopByCoin: Record<string, number> = {};
+  const liveStopOrderByCoin: Record<string, LiveStopOrder> = {};
+  const noStop: string[] = [];
+  for (const coin of readable) {
+    // The cover on the closing side of the ledger position; a cover on the other side
+    // only (it cannot close the position) goes on, and liveStopProblem flags it.
+    const close = ledger[coin].side === 'long' ? 'A' : 'B';
+    const covers = stops[coin]?.covers ?? {};
+    const side = covers[close] ? close : close === 'A' ? 'B' : 'A';
+    const cover = covers[side];
+    if (unreadableStopCoins.includes(coin)) fallback.push(coin);
+    else if (!cover) noStop.push(coin);
+    else {
+      liveStopByCoin[coin] = cover.widestTriggerPx;
+      liveStopOrderByCoin[coin] = { side, sz: cover.coveredSz, isPositionTpsl: cover.isPositionTpsl };
+    }
+  }
+  return { liveStopByCoin, liveStopOrderByCoin, noStop, fallback };
+}
+
+/**
+ * Second pass for the coins with no stop on the first read. `recheck` is a second HL
+ * position read (null when it failed). A coin is NAKED only when that read still shows
+ * the ledger position; otherwise it falls back to the arm-time projection.
+ */
+export function settleMissingStops(
+  noStop: readonly string[],
+  ledger: Readonly<Record<string, LivePosition>>,
+  recheck: HlPositionRead | null,
+): { naked: string[]; fallback: string[] } {
+  const { readable, fallback } = readableStopCoins(noStop, ledger, recheck ?? []);
+  return { naked: readable, fallback };
 }
 
 /**
@@ -212,24 +279,55 @@ function lossSizing(risk: LadderRiskRead, equity: number | null, capUsd: number 
   return { pillar: { key: 'loss', label: 'Loss cap & sizing', lens: 'Risk (CRO)', score, note: `Slip-aware worst case $${wc.toFixed(0)} = ${pct.toFixed(1)}% of equity${blocker ? ' — EXCEEDS the cap' : ''}.` }, blocker };
 }
 
+/**
+ * Why a fired coin's live stop does not protect its live position, or null when it does
+ * (or when a check lacks its input). The stop must sit on the loss side of the mark for
+ * the live position's side, be the opposite order side, and cover the whole position.
+ */
+function liveStopProblem(
+  coin: string,
+  stopPx: number,
+  ctx: Pick<LadderReviewContext, 'midByCoin' | 'livePositionByCoin' | 'liveStopOrderByCoin'>,
+  rungSide: LadderSide,
+): string | null {
+  const pos = ctx.livePositionByCoin?.[coin] ?? null;
+  const side = pos?.side ?? rungSide;
+  const mark = ctx.midByCoin[coin];
+  if (mark != null && mark > 0 && !stopOnLossSide(side, mark, stopPx)) {
+    return `${coin}: the live stop ${stopPx} is not on the loss side of the ${side} position at mark ${mark}.`;
+  }
+  const order = ctx.liveStopOrderByCoin?.[coin];
+  if (!order) return null;
+  if (order.side !== (side === 'long' ? 'A' : 'B')) {
+    return `${coin}: the live stop is a ${order.side === 'A' ? 'sell' : 'buy'} order, so it cannot close the ${side} position.`;
+  }
+  if (pos && !order.isPositionTpsl && order.sz < pos.sz * (1 - 1e-6)) {
+    return `${coin}: the live stop covers ${order.sz} of the ${pos.sz} position; the rest has no stop.`;
+  }
+  return null;
+}
+
 /** Stop integrity (Tail-risk lens): every exposure rung stopped on the loss side, not
  *  pathologically tight (wick-bait), and not sitting ON liquidity (round numbers / recent
  *  wick pools — the stop-hygiene check). For a FIRED rung, the LIVE resting stop (when
  *  readable) replaces the arm-time projection — the fire path derives the real stop off
  *  the FILL, and the operator may have tightened it since; scoring the projection produced
- *  false magnet flags. A fired coin whose stops read succeeded with NO resting stop is a
- *  NAKED live position → hard blocker. */
+ *  false magnet flags. A rung on a live stop gets no projected-stop check: its live stop
+ *  must protect the live position instead (liveStopProblem). A fired coin whose stops read
+ *  succeeded with NO resting stop is a NAKED live position → hard blocker. */
 function stopIntegrity(
   open: ArmRung[],
-  warnings: string[],
-  recentWicksByCoin?: Record<string, number[] | null>,
-  live?: { firedCoins: Set<string>; liveStopByCoin?: Record<string, number | null>; midByCoin: Record<string, number | null> },
+  recentWicksByCoin: Record<string, number[] | null> | undefined,
+  firedSeqs: Set<number>,
+  ctx: LadderReviewContext,
 ): { pillar: PillarScore; blocker: string | null } {
+  const pillar = (score: number, note: string): PillarScore => ({ key: 'stop', label: 'Stop integrity', lens: 'Crypto tail-risk', score, note });
   // Naked check — a FIRED rung's projection is superseded by the live stop when readable.
+  // A pending rung keeps its projection, also on a coin whose earlier rung fired.
   const effectiveStop = (r: ArmRung): { px: number | null; source: 'live' | 'projected' | 'naked-live' } => {
     const coin = r.coin.toUpperCase();
-    if (live?.firedCoins.has(coin) && live.liveStopByCoin && coin in live.liveStopByCoin) {
-      const px = live.liveStopByCoin[coin];
+    if (firedSeqs.has(r.seq) && ctx.liveStopByCoin && coin in ctx.liveStopByCoin) {
+      const px = ctx.liveStopByCoin[coin];
       return px != null && px > 0 ? { px, source: 'live' } : { px: null, source: 'naked-live' };
     }
     return { px: r.stopPx ?? null, source: 'projected' };
@@ -237,12 +335,20 @@ function stopIntegrity(
 
   const nakedLive = open.find((r) => effectiveStop(r).source === 'naked-live');
   if (nakedLive) {
-    return { pillar: { key: 'stop', label: 'Stop integrity', lens: 'Crypto tail-risk', score: 0, note: `${nakedLive.coin.toUpperCase()} FIRED but the exchange shows NO resting stop — the live position is NAKED.` }, blocker: `${nakedLive.coin.toUpperCase()}: fired position has no resting stop on the exchange (naked).` };
+    return { pillar: pillar(0, `${nakedLive.coin.toUpperCase()} FIRED but the exchange shows NO resting stop — the live position is NAKED.`), blocker: `${nakedLive.coin.toUpperCase()}: fired position has no resting stop on the exchange (naked).` };
   }
-  const naked = open.some((r) => { const e = effectiveStop(r); return e.px == null || !(e.px > 0); });
-  const lossSideWarn = warnings.some((w) => /not on the loss side|must carry a protective stop|UNBOUNDED/i.test(w));
-  if (naked || lossSideWarn) {
-    return { pillar: { key: 'stop', label: 'Stop integrity', lens: 'Crypto tail-risk', score: 0, note: 'An open/add rung is unstopped or mis-sided — worst case is unbounded.' }, blocker: 'A protective stop is missing or on the wrong side.' };
+  for (const r of open) {
+    const e = effectiveStop(r);
+    const problem = e.source === 'live' && e.px != null ? liveStopProblem(r.coin.toUpperCase(), e.px, ctx, r.side) : null;
+    if (problem) return { pillar: pillar(0, problem), blocker: problem };
+  }
+  const misSided = open.some((r) => {
+    const e = effectiveStop(r);
+    if (e.px == null || !(e.px > 0)) return true;
+    return e.source === 'projected' && r.entryPx != null && r.entryPx > 0 && !stopOnLossSide(r.side, r.entryPx, e.px);
+  });
+  if (misSided) {
+    return { pillar: pillar(0, 'An open/add rung is unstopped or mis-sided — worst case is unbounded.'), blocker: 'A protective stop is missing or on the wrong side.' };
   }
 
   // Width: for a live stop, distance vs the CURRENT mark (the relevant survival question
@@ -251,14 +357,14 @@ function stopIntegrity(
     const e = effectiveStop(r);
     if (e.px == null) return null;
     if (e.source === 'live') {
-      const mid = live?.midByCoin[r.coin.toUpperCase()];
+      const mid = ctx.midByCoin[r.coin.toUpperCase()];
       const ref = mid != null && mid > 0 ? mid : r.entryPx;
       return ref != null && ref > 0 ? Math.abs(ref - e.px) / ref : null;
     }
     return stopFracOf(r);
   };
   const fracs = open.map(fracOf).filter((x): x is number => x != null);
-  if (fracs.length === 0) return { pillar: { key: 'stop', label: 'Stop integrity', lens: 'Crypto tail-risk', score: 8, note: 'No new-exposure stops to assess.' }, blocker: null };
+  if (fracs.length === 0) return { pillar: pillar(8, 'No new-exposure stops to assess.'), blocker: null };
   const tightest = Math.min(...fracs);
   const anyLive = open.some((r) => effectiveStop(r).source === 'live');
   // Very tight stops sit inside crypto noise → wick-bait. Heuristic (no ATR here).
@@ -276,7 +382,7 @@ function stopIntegrity(
     }
   }
   score = Math.min(score, worstHygiene === 10 ? score : worstHygiene);
-  return { pillar: { key: 'stop', label: 'Stop integrity', lens: 'Crypto tail-risk', score, note }, blocker: null };
+  return { pillar: pillar(score, note), blocker: null };
 }
 
 /** Pyramiding discipline (Process lens): decreasing add size + aggregate-stop tightening,
@@ -395,8 +501,9 @@ export function reviewLadder(ladder: LadderWithRungs, ctx: LadderReviewContext):
   const blockers: string[] = [];
   const liq = liqSafety(open);
   const loss = lossSizing(risk, ctx.accountEquityUsd ?? null, ladder.maxTotalLossUsd); if (loss.blocker) blockers.push(loss.blocker);
-  const firedCoins = new Set(ladder.rungs.filter((r) => (r.action === 'open' || r.action === 'add') && r.status === 'fired').map((r) => r.coin.toUpperCase()));
-  const stop = stopIntegrity(open, warnings, ctx.recentWicksByCoin, { firedCoins, liveStopByCoin: ctx.liveStopByCoin, midByCoin: ctx.midByCoin }); if (stop.blocker) blockers.push(stop.blocker);
+  const firedRungs = ladder.rungs.filter((r) => (r.action === 'open' || r.action === 'add') && r.status === 'fired');
+  const firedCoins = new Set(firedRungs.map((r) => r.coin.toUpperCase()));
+  const stop = stopIntegrity(open, ctx.recentWicksByCoin, new Set(firedRungs.map((r) => r.seq)), ctx); if (stop.blocker) blockers.push(stop.blocker);
   const pyr = pyramiding(ladder.rungs, warnings); if (pyr.blocker) blockers.push(pyr.blocker);
   const fund = fundingCarry(risk);
   const ops = operational(ladder, risk, warnings, ctx); if (ops.blocker) blockers.push(ops.blocker);
@@ -427,7 +534,7 @@ export function reviewLadder(ladder: LadderWithRungs, ctx: LadderReviewContext):
     for (const coin of firedCoins) {
       const pos = ctx.livePositionByCoin[coin];
       const stopPx = ctx.liveStopByCoin[coin];
-      if (!pos || stopPx == null || !(stopPx > 0) || !(pos.sz > 0)) { complete = false; break; }
+      if (!pos || stopPx == null || !(stopPx > 0) || !(pos.sz > 0) || liveStopProblem(coin, stopPx, ctx, pos.side)) { complete = false; break; }
       const fill = worstStopFill(pos.side, stopPx);
       if (fill == null) { complete = false; break; }
       const adverse = pos.side === 'long' ? pos.entryPx - fill : fill - pos.entryPx;

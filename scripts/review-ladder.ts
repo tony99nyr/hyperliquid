@@ -15,7 +15,7 @@
 import { parseArgs, optionalNumber, header, line, run } from './_skill-runtime';
 import { listLaddersWithRungs, getLadderWithRungs } from '@/lib/ladder/ladder-service';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
-import { netLivePositions, readableStopCoins, reviewLadder, rubricSignalScore, type LadderReviewScorecard, type LivePosition } from '@/lib/skills/review-ladder-business-logic';
+import { firstLiveStopRead, netLivePositions, reviewLadder, settleMissingStops, rubricSignalScore, type LadderReviewScorecard, type LivePosition, type LiveStopOrder } from '@/lib/skills/review-ladder-business-logic';
 import { fetchAllMids, fetchClearinghouseState, fetchMetaAndAssetCtxs } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { fetchCandles } from '@/lib/hyperliquid/candle-service';
 import { validateEnv } from '@/lib/env/env';
@@ -102,27 +102,30 @@ run(async () => {
   // pure layer: number = live stop; null = read OK but NO stop (naked — blocker); key
   // absent = unreadable → projection fallback. Fail-soft on any error.
   const liveStopByCoin: Record<string, number | null> = {};
+  const liveStopOrderByCoin: Record<string, LiveStopOrder> = {};
   const livePositionByCoin: Record<string, LivePosition> = {};
   const firedCoins = new Set(
     ladders.flatMap((l) => l.rungs.filter((r) => (r.action === 'open' || r.action === 'add') && r.status === 'fired').map((r) => r.coin.toUpperCase())),
   );
   if (firedCoins.size > 0) {
+    const firedList = [...firedCoins].join(', ');
     // Live positions from the reconciled ledger (kept in lock-step with HL by the
     // reconcile cron): LIVE sessions only (paper is not on HL), netted per coin as HL
     // nets them. The actual size/entry the mark-to-live worst case needs.
     let ledgerError: string | null = null;
     try {
       const db = getServiceRoleClient();
-      // One query (an inner join on the live session). A result at the PostgREST row
-      // limit may be partial, and a partial size could match by chance: refuse it.
-      const { data, error } = await db
+      // One query (an inner join on the live session). A result cut at the PostgREST row
+      // limit is partial, and a partial size could match by chance: refuse any read whose
+      // row count differs from the exact count.
+      const { data, error, count } = await db
         .from('positions')
-        .select('coin,side,sz,avg_entry_px,sessions!inner(mode)')
+        .select('coin,side,sz,avg_entry_px,sessions!inner(mode)', { count: 'exact' })
         .eq('sessions.mode', 'live')
         .neq('side', 'flat')
         .gt('sz', 0);
       if (error) throw error;
-      if ((data ?? []).length >= 1000) throw new Error('the live position read hit the 1000-row limit');
+      if (count == null || count !== (data ?? []).length) throw new Error(`the live position read returned ${(data ?? []).length} of ${count ?? 'an unknown number of'} rows`);
       const rows = (data ?? []).flatMap((p) =>
         p.side === 'long' || p.side === 'short'
           ? [{ coin: p.coin as string, side: p.side as 'long' | 'short', sz: Number(p.sz), entryPx: Number(p.avg_entry_px) }]
@@ -133,7 +136,7 @@ run(async () => {
       }
     } catch (e) {
       ledgerError = extractErrorMessage(e);
-      line(`(live ledger read failed: ${ledgerError} — worst case and stop pillar use the arm-time projection)`);
+      line(`(live ledger read failed for ${firedList}: ${ledgerError} — worst case and stop pillar use the arm-time projection)`);
     }
     // The resting stop, read straight from HL (read-only), as /api/cockpit/position-stop
     // does. The script does not call production: the cockpit API sits behind Cloudflare
@@ -148,33 +151,23 @@ run(async () => {
       try {
         const state = await fetchClearinghouseState(address, { uncached: true });
         if (state.error || state.positionsListed !== true) throw new Error(state.error ?? 'no assetPositions in the HL read');
-        const stops = await findAllStops();
-        const { readable, fallback } = readableStopCoins(firedCoins, livePositionByCoin, state.positions);
-        const stopPx = (coin: string) => {
-          const px = stops[coin]?.triggerPx ?? null;
-          return px != null && px > 0 ? px : null;
-        };
-        // A stop that fired between the two reads leaves no order and no position: read
-        // the positions again, and count "no stop" only for a position that is still there.
-        const noStop = readable.filter((coin) => stopPx(coin) == null);
-        const recheck = noStop.length > 0 ? await fetchClearinghouseState(address, { uncached: true }) : null;
-        const stillHeld = recheck && !recheck.error && recheck.positionsListed === true
-          ? readableStopCoins(noStop, livePositionByCoin, recheck.positions).readable
-          : [];
-        for (const coin of readable) {
-          const px = stopPx(coin);
-          if (px != null) liveStopByCoin[coin] = px;
-          else if (stillHeld.includes(coin)) liveStopByCoin[coin] = null;
-          else fallback.push(coin);
-        }
+        const { stops, unreadableCoins } = await findAllStops();
+        const first = firstLiveStopRead(firedCoins, livePositionByCoin, state.positions, stops, unreadableCoins);
+        Object.assign(liveStopByCoin, first.liveStopByCoin);
+        Object.assign(liveStopOrderByCoin, first.liveStopOrderByCoin);
+        const again = first.noStop.length > 0 ? await fetchClearinghouseState(address, { uncached: true }).catch(() => null) : null;
+        const recheck = again && !again.error && again.positionsListed === true ? again.positions : null;
+        const settled = settleMissingStops(first.noStop, livePositionByCoin, recheck);
+        for (const coin of settled.naked) liveStopByCoin[coin] = null;
+        const fallback = [...first.fallback, ...settled.fallback];
         if (fallback.length > 0) {
-          line(`(live stop unreadable for ${fallback.join(', ')}: no matching live position on the local HL account, or it closed during the read — stop pillar uses the arm-time projection)`);
+          line(`(live stop unreadable for ${fallback.join(', ')}: no matching live position on the local HL account, an incomplete HL order row, or the position closed during the read — stop pillar uses the arm-time projection)`);
         }
       } catch (e) {
-        line(`(HL read failed: ${extractErrorMessage(e)} — stop pillar uses the arm-time projection)`);
+        line(`(HL read failed for ${firedList}: ${extractErrorMessage(e)} — stop pillar uses the arm-time projection)`);
       }
     } else {
-      line('(fired rung(s) present but no mainnet HL_ACCOUNT_ADDRESS — stop pillar uses the arm-time projection)');
+      line(`(fired rung(s) on ${firedList} but no mainnet HL_ACCOUNT_ADDRESS — stop pillar uses the arm-time projection)`);
     }
   }
 
@@ -208,7 +201,7 @@ run(async () => {
     const auto = signal == null ? (rubricSignalByLadder.get(l.id) ?? null) : null;
     const reason = rubricReasonByLadder.get(l.id);
     return {
-      midByCoin, fundingByCoin, accountEquityUsd, recentWicksByCoin, liveStopByCoin, livePositionByCoin, now,
+      midByCoin, fundingByCoin, accountEquityUsd, recentWicksByCoin, liveStopByCoin, liveStopOrderByCoin, livePositionByCoin, now,
       signalScore: signal ?? auto,
       timingScore: timing,
       signalSource: signal != null ? 'operator' : auto != null ? `rubric ADR-0006, auto${reason ? ` — ${reason}` : ''}` : null,

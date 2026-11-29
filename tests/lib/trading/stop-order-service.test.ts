@@ -11,7 +11,7 @@ vi.mock('@/lib/env/env', () => ({ validateEnv: () => ({ HL_NETWORK: 'mainnet' })
 vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchOpenOrders: h.fetchOpenOrders, fetchPerpMeta: h.fetchPerpMeta }));
 vi.mock('@/lib/hyperliquid/hyperliquid-exchange-service', () => ({ submitBracket: h.submitBracket }));
 
-import { findOpenTp, findTakeProfitTypedOrders, placeBracketOnHl } from '@/lib/trading/stop-order-service';
+import { findAllStops, findOpenStops, findOpenTp, findTakeProfitTypedOrders, placeBracketOnHl } from '@/lib/trading/stop-order-service';
 
 const restingStop = {
   coin: 'ETH', oid: 73, side: 'A', sz: 1.5, triggerPx: 1900,
@@ -175,3 +175,74 @@ describe('take-profit matchers', () => {
   });
 });
 
+
+describe('stop reads with an incomplete order row', () => {
+  // HL left out reduceOnly: the row may be the coin's stop, so the coin is unreadable.
+  const incomplete = { ...restingStop, coin: 'BTC', oid: 90, reduceOnly: false, flagsMissing: true };
+
+  it('findAllStops marks the coin unreadable instead of dropping its stop', async () => {
+    h.fetchOpenOrders.mockReset().mockResolvedValue([restingStop, incomplete, { ...restingStop, coin: 'BTC', oid: 91 }]);
+    await expect(findAllStops()).resolves.toEqual({
+      stops: { ETH: { oid: 73, triggerPx: 1900, sz: 1.5, covers: { A: { coveredSz: 1.5, widestTriggerPx: 1900, isPositionTpsl: false } } } },
+      unreadableCoins: ['BTC'],
+    });
+  });
+
+  it('findOpenStops throws for that coin and reads the other coins as before', async () => {
+    h.fetchOpenOrders.mockReset().mockResolvedValue([restingStop, incomplete]);
+    await expect(findOpenStops('BTC')).rejects.toThrow(/cannot read the BTC stops/);
+    await expect(findOpenStops('ETH')).resolves.toEqual([restingStop]);
+  });
+
+  it('placeBracketOnHl still confirms its own stop beside an incomplete row', async () => {
+    h.submitBracket.mockResolvedValue({ stopOid: null, tpOid: null });
+    h.fetchOpenOrders.mockReset().mockResolvedValueOnce([{ ...incomplete, coin: 'ETH' }])
+      .mockResolvedValueOnce([{ ...incomplete, coin: 'ETH' }, restingStop]);
+    await expect(placeBracketOnHl('ETH', 1900, 2200, 1.5, 'long')).resolves.toEqual({ pushed: true, stopOid: 73, tpOid: null });
+  });
+
+  it('a stop row without a buy/sell side or a positive trigger makes its coin unreadable', async () => {
+    for (const bad of [{ side: '' }, { triggerPx: null }, { triggerPx: 0 }]) {
+      h.fetchOpenOrders.mockReset().mockResolvedValue([restingStop, { ...restingStop, oid: 74, ...bad }]);
+      await expect(findAllStops()).resolves.toEqual({ stops: {}, unreadableCoins: ['ETH'] });
+    }
+  });
+
+  it('a trigger reduce-only row with no order type makes its coin unreadable', async () => {
+    h.fetchOpenOrders.mockReset().mockResolvedValue([{ ...restingStop, orderType: '' }]);
+    await expect(findAllStops()).resolves.toEqual({ stops: {}, unreadableCoins: ['ETH'] });
+    await expect(findOpenStops('ETH')).rejects.toThrow(/cannot read the ETH stops/);
+  });
+
+  it('ignores an incomplete row whose type rules out a stop', async () => {
+    h.fetchOpenOrders.mockReset().mockResolvedValue([{ ...incomplete, orderType: 'Limit' }]);
+    await expect(findOpenStops('BTC')).resolves.toEqual([]);
+    await expect(findAllStops()).resolves.toEqual({ stops: {}, unreadableCoins: [] });
+  });
+});
+
+describe('findAllStops coverage', () => {
+  it('sums the same-side stops of a pyramided position and keeps the widest trigger, in any row order', async () => {
+    const addStop = { ...restingStop, oid: 74, sz: 0.5, triggerPx: 1950 };
+    for (const rows of [[restingStop, addStop], [addStop, restingStop]]) {
+      h.fetchOpenOrders.mockReset().mockResolvedValue(rows);
+      const { stops } = await findAllStops();
+      expect(stops.ETH.covers).toEqual({ A: { coveredSz: 2, widestTriggerPx: 1900, isPositionTpsl: false } });
+    }
+  });
+
+  it('counts a repeated row once, and a sized attached stop only for its size', async () => {
+    h.fetchOpenOrders.mockReset().mockResolvedValue([restingStop, restingStop, { ...restingStop, oid: 75, sz: 0.2, isPositionTpsl: true }]);
+    const { stops } = await findAllStops();
+    expect(stops.ETH.covers.A).toEqual({ coveredSz: 1.7, widestTriggerPx: 1900, isPositionTpsl: false });
+  });
+
+  it('keeps an opposite-side stop in its own cover', async () => {
+    h.fetchOpenOrders.mockReset().mockResolvedValue([{ ...restingStop, oid: 80, side: 'B', triggerPx: 2100 }, restingStop]);
+    const { stops } = await findAllStops();
+    expect(stops.ETH.covers).toEqual({
+      B: { coveredSz: 1.5, widestTriggerPx: 2100, isPositionTpsl: false },
+      A: { coveredSz: 1.5, widestTriggerPx: 1900, isPositionTpsl: false },
+    });
+  });
+});

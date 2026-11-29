@@ -94,7 +94,7 @@ export async function runExpiryAlerts(now = Date.now()): Promise<ExpiryAlertSumm
     try {
       const state = await fetchClearinghouseState(address, { uncached: true });
       if (!state.stale && !state.error) {
-        const stops = await findAllStops().catch(() => null);
+        const stops = await findAllStops().then((r) => r.stops).catch(() => null);
         read = { kind: 'readable', positions: state.positions, stops };
       }
     } catch { /* The verdict pages the operator when the position is unreadable. */ }

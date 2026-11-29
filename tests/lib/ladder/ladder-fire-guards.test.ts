@@ -120,7 +120,7 @@ beforeEach(() => {
   setAdvisoryStop.mockResolvedValue(true);
   findOpenStop.mockResolvedValue(null);
   cancelStopOnHl.mockResolvedValue({ pushed: true });
-  findAllStops.mockResolvedValue({});
+  findAllStops.mockResolvedValue({ stops: {}, unreadableCoins: [] });
   checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 10_000, peakEquityUsd: 10_000, dayStartEquityUsd: 10_000 }); // fixtures risk $50/rung — equity high enough that the heat gate stays out of unrelated tests
   computeLiveEquity.mockResolvedValue(10_000); // fixtures risk $50/rung — keep the heat gate out of unrelated tests
   getTradingMode.mockReturnValue('paper');

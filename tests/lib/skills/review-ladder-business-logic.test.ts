@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { netLivePositions, readableStopCoins, reviewLadder, rubricSignalScore, RUBRIC_SIGNAL_MAX_AGE_MS, type LadderReviewContext } from '@/lib/skills/review-ladder-business-logic';
+import { firstLiveStopRead, netLivePositions, readableStopCoins, reviewLadder, settleMissingStops, rubricSignalScore, RUBRIC_SIGNAL_MAX_AGE_MS, type LadderReviewContext } from '@/lib/skills/review-ladder-business-logic';
 import type { LadderRung, LadderWithRungs, RungAction } from '@/lib/ladder/ladder-types';
 
 const NOW = 1_700_000_000_000;
@@ -224,5 +224,105 @@ describe('readableStopCoins — proves the local HL account is the production on
       readable: [],
       fallback: ['ETH', 'BTC', 'SOL', 'HYPE'],
     });
+  });
+});
+
+describe('reviewLadder — projected-stop checks apply only to rungs on the projection', () => {
+  // The arm-time stop 70 sits above the 66 long entry (mis-sided), but the rung fired and
+  // HL shows a verified live stop at 59.85.
+  const MIS_PROJECTED = [
+    rung({ seq: 1, action: 'open', triggerPx: 66, sizeCoins: 0.62, stopPx: 70, leverage: 2, status: 'fired' }),
+  ];
+  const live = {
+    liveStopByCoin: { HYPE: 59.85 },
+    livePositionByCoin: { HYPE: { sz: 0.62, entryPx: 66.1, side: 'long' as const } },
+  };
+  const stopBlockers = (sc: ReturnType<typeof reviewLadder>) => sc.blockers.filter((b) => /stop/i.test(b));
+
+  it('a verified live stop clears the projected mis-sided stop', () => {
+    const sc = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), { ...ctx, ...live });
+    expect(stopBlockers(sc)).toEqual([]);
+    expect(sc.riskPillars.find((p) => p.key === 'stop')!.score).toBeGreaterThan(0);
+  });
+
+  it('the projected mis-sided stop still blocks when the live stop is unreadable', () => {
+    const sc = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), { ...ctx, liveStopByCoin: {} });
+    expect(stopBlockers(sc)).toEqual(['A protective stop is missing or on the wrong side.']);
+  });
+
+  it('a live stop above the mark of a live long blocks', () => {
+    const sc = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), { ...ctx, ...live, liveStopByCoin: { HYPE: 65 } });
+    expect(stopBlockers(sc)).toEqual(['HYPE: the live stop 65 is not on the loss side of the long position at mark 64.7.']);
+    expect(sc.liveWorstCaseUsd).toBeNull();
+  });
+
+  it('checks the live stop against the live position side, not the rung side', () => {
+    const sc = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), {
+      ...ctx, ...live, livePositionByCoin: { HYPE: { sz: 0.62, entryPx: 66.1, side: 'short' } },
+    });
+    expect(stopBlockers(sc)).toEqual(['HYPE: the live stop 59.85 is not on the loss side of the short position at mark 64.7.']);
+  });
+
+  it('a pending add on a fired coin keeps its own projected stop check', () => {
+    const withPendingAdd = [
+      rung({ seq: 1, action: 'open', triggerPx: 66, sizeCoins: 0.62, stopPx: 60, leverage: 2, status: 'fired' }),
+      rung({ seq: 2, action: 'add', triggerPx: 72, sizeCoins: 0.3, stopPx: 75, leverage: 2 }),
+    ];
+    const sc = reviewLadder(ladder(withPendingAdd, { status: 'armed' }), { ...ctx, ...live });
+    expect(stopBlockers(sc)).toContain('A protective stop is missing or on the wrong side.');
+  });
+
+  it('a buy stop on a live long blocks', () => {
+    const sc = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), {
+      ...ctx, ...live, liveStopOrderByCoin: { HYPE: { side: 'B', sz: 0.62, isPositionTpsl: false } },
+    });
+    expect(stopBlockers(sc)).toEqual(['HYPE: the live stop is a buy order, so it cannot close the long position.']);
+  });
+
+  it('a live stop smaller than the position blocks; a position-attached stop covers it all', () => {
+    const partial = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), {
+      ...ctx, ...live, liveStopOrderByCoin: { HYPE: { side: 'A', sz: 0.3, isPositionTpsl: false } },
+    });
+    expect(stopBlockers(partial)).toEqual(['HYPE: the live stop covers 0.3 of the 0.62 position; the rest has no stop.']);
+    expect(partial.liveWorstCaseUsd).toBeNull();
+    const attached = reviewLadder(ladder(MIS_PROJECTED, { status: 'armed' }), {
+      ...ctx, ...live, liveStopOrderByCoin: { HYPE: { side: 'A', sz: 0, isPositionTpsl: true } },
+    });
+    expect(stopBlockers(attached)).toEqual([]);
+    expect(attached.liveWorstCaseUsd).not.toBeNull();
+  });
+});
+
+describe('firstLiveStopRead + settleMissingStops — the two-read NAKED rule', () => {
+  const ledger = { ETH: { side: 'long' as const, sz: 0.3, entryPx: 3000 }, BTC: { side: 'short' as const, sz: 0.01, entryPx: 90000 }, SOL: { side: 'long' as const, sz: 5, entryPx: 150 } };
+  const positions = [
+    { coin: 'ETH', side: 'long' as const, size: 0.3 },
+    { coin: 'BTC', side: 'short' as const, size: 0.01 },
+    { coin: 'SOL', side: 'long' as const, size: 5 },
+  ];
+  const cover = (widestTriggerPx: number, coveredSz = 0.3) => ({ coveredSz, widestTriggerPx, isPositionTpsl: false });
+  const ethStop = { covers: { A: cover(2900) } };
+
+  it('takes a stop, holds back a missing stop, and falls back on an incomplete stop read', () => {
+    const first = firstLiveStopRead(['ETH', 'BTC', 'SOL', 'HYPE'], ledger, positions, { ETH: ethStop }, ['SOL']);
+    expect(first).toEqual({
+      liveStopByCoin: { ETH: 2900 },
+      liveStopOrderByCoin: { ETH: { side: 'A', sz: 0.3, isPositionTpsl: false } },
+      noStop: ['BTC'],
+      fallback: ['HYPE', 'SOL'],
+    });
+  });
+
+  it('reads the cover on the closing side, and passes a wrong-side cover on for liveStopProblem', () => {
+    const both = firstLiveStopRead(['ETH'], ledger, positions, { ETH: { covers: { B: cover(3100), A: cover(2900) } } }, []);
+    expect(both.liveStopOrderByCoin.ETH).toEqual({ side: 'A', sz: 0.3, isPositionTpsl: false });
+    const wrong = firstLiveStopRead(['ETH'], ledger, positions, { ETH: { covers: { B: cover(3100) } } }, []);
+    expect(wrong.liveStopOrderByCoin.ETH).toEqual({ side: 'B', sz: 0.3, isPositionTpsl: false });
+  });
+
+  it('NAKED only when the second position read still shows the position', () => {
+    expect(settleMissingStops(['BTC'], ledger, positions)).toEqual({ naked: ['BTC'], fallback: [] });
+    expect(settleMissingStops(['BTC'], ledger, [])).toEqual({ naked: [], fallback: ['BTC'] });
+    expect(settleMissingStops(['BTC'], ledger, null)).toEqual({ naked: [], fallback: ['BTC'] });
   });
 });

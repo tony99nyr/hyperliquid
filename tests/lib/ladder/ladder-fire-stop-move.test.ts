@@ -118,7 +118,7 @@ beforeEach(() => {
   setAdvisoryStop.mockResolvedValue(true);
   findOpenStop.mockResolvedValue(null);
   cancelStopOnHl.mockResolvedValue({ pushed: true });
-  findAllStops.mockResolvedValue({});
+  findAllStops.mockResolvedValue({ stops: {}, unreadableCoins: [] });
   checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 10_000, peakEquityUsd: 10_000, dayStartEquityUsd: 10_000 }); // fixtures risk $50/rung — equity high enough that the heat gate stays out of unrelated tests
   computeLiveEquity.mockResolvedValue(10_000); // fixtures risk $50/rung — keep the heat gate out of unrelated tests
   getTradingMode.mockReturnValue('paper');
@@ -153,7 +153,7 @@ describe('performLadderRungFire — stop_move (paper path + guards)', () => {
   setAdvisoryStop.mockResolvedValue(true);
   findOpenStop.mockResolvedValue(null);
   cancelStopOnHl.mockResolvedValue({ pushed: true });
-  findAllStops.mockResolvedValue({});
+  findAllStops.mockResolvedValue({ stops: {}, unreadableCoins: [] });
   checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 10_000, peakEquityUsd: 10_000, dayStartEquityUsd: 10_000 }); // fixtures risk $50/rung — equity high enough that the heat gate stays out of unrelated tests
   computeLiveEquity.mockResolvedValue(10_000); // fixtures risk $50/rung — keep the heat gate out of unrelated tests
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
@@ -198,6 +198,26 @@ describe('performLadderRungFire — exposure gates (EDGE_ROADMAP 3a/3c)', () => 
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toMatch(/book-heat-exceeded/);
     expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('book heat prices a held position at its widest stop, not the first stop row', async () => {
+    checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 2500, peakEquityUsd: 2500, dayStartEquityUsd: 2500 }); // ceiling $250, rung worst ≈ $175
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.1, entryPx: 2000 }] });
+    // First row 1990 (heat ≈ $21, passes); the widest leg at 1000 makes ≈ $120 (fails).
+    findAllStops.mockResolvedValue({ stops: { ETH: { oid: 1, triggerPx: 1990, sz: 0.05, covers: { A: { coveredSz: 0.1, widestTriggerPx: 1000, isPositionTpsl: false } } } }, unreadableCoins: [] });
+    getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.skipped).toMatch(/book-heat-exceeded/);
+  });
+
+  it('book heat prices the part of a position that no stop covers as unstopped', async () => {
+    checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 2500, peakEquityUsd: 2500, dayStartEquityUsd: 2500 }); // ceiling $250, rung worst ≈ $175
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.2, entryPx: 2000 }] });
+    // A 0.01 stop at 1990 on a 0.2 long: the whole at 1990 is ≈ $42 (passes); the 0.19 unstopped part adds ≈ $114 (fails).
+    findAllStops.mockResolvedValue({ stops: { ETH: { oid: 1, triggerPx: 1990, sz: 0.01, covers: { A: { coveredSz: 0.01, widestTriggerPx: 1990, isPositionTpsl: false } } } }, unreadableCoins: [] });
+    getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.skipped).toMatch(/book-heat-exceeded/);
   });
 
   it('risk-reducing rungs are NEVER gated (a LIVE reduce passes a tripped breaker)', async () => {

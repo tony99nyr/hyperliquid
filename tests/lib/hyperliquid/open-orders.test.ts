@@ -21,7 +21,18 @@ describe('fetchOpenOrders', () => {
       }],
     } as Response));
     await expect(fetchOpenOrders(address)).resolves.toEqual([expect.objectContaining({
-      sz: 0, isPositionTpsl: true,
+      sz: 0, isPositionTpsl: true, flagsMissing: false,
     })]);
+  });
+
+  it('marks a row that leaves out isTrigger or reduceOnly', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => [
+        { coin: 'ETH', oid: 1, side: 'A', sz: '1', triggerPx: '1900', reduceOnly: true, orderType: 'Stop Market' },
+        { coin: 'BTC', oid: 2, side: 'A', sz: '1', triggerPx: '90000', isTrigger: true, orderType: 'Stop Market' },
+      ],
+    } as Response));
+    const rows = await fetchOpenOrders(address);
+    expect(rows.map((r) => r.flagsMissing)).toEqual([true, true]);
   });
 });

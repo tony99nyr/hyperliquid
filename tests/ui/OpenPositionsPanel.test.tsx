@@ -65,7 +65,7 @@ describe('OpenPositionsPanel', () => {
         sessionId={null}
         mode="live"
         positionsOverride={{ positions: [position({ side: 'short' })], latestPnlByCoin: { ETH: pnl('ETH', 1700, 0) } }}
-        stopsOverride={{ ETH: { oid: 1, triggerPx: 1751, sz: 2.5 } }}
+        stopsOverride={{ ETH: { oid: 1, triggerPx: 1751, sz: 2.5, covers: { B: { coveredSz: 2.5, widestTriggerPx: 1751, isPositionTpsl: false } } } }}
       />,
     );
     const s = screen.getByTestId('stop-status');

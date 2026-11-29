@@ -48,7 +48,7 @@ beforeEach(() => {
   getHlAccountAddress.mockReturnValue('0xabc');
   getActiveSession.mockResolvedValue({ id: 'session-1' });
   fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positions: [{ coin: 'BTC', side: 'short', size: 0.2 }] });
-  findAllStops.mockResolvedValue({ BTC: { oid: 99, triggerPx: 102, sz: 0.2 } });
+  findAllStops.mockResolvedValue({ stops: { BTC: { oid: 99, triggerPx: 102, sz: 0.2, covers: {} } }, unreadableCoins: [] });
   sendDiscord.mockResolvedValue(undefined);
   writeAnalysisLog.mockResolvedValue(undefined);
   from.mockImplementation((table: string) => {

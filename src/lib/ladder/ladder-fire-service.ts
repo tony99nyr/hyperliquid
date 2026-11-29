@@ -233,12 +233,22 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       const ch = await fetchClearinghouseState(address, { uncached: true });
       if (ch.stale || ch.error) return skip('cannot-verify-heat: clearinghouse unreadable');
       preClaimPositionSize = ch.positions.find((p) => p.coin.toUpperCase() === coin)?.size ?? 0;
-      const stops = await findAllStops();
-      const heatPositions = ch.positions.map((p) => ({
-        sz: p.size,
-        markPx: mids[p.coin.toUpperCase()] ?? p.entryPx ?? 0,
-        stopPx: stops[p.coin.toUpperCase()]?.triggerPx ?? null,
-      }));
+      // An unstopped position weighs LESS heat than a wide stop, so an unreadable stop
+      // read could let an entry through: refuse to judge the heat instead.
+      const { stops, unreadableCoins } = await findAllStops();
+      const unreadableHeld = ch.positions.map((p) => p.coin.toUpperCase()).filter((c) => unreadableCoins.includes(c));
+      if (unreadableHeld.length > 0) return skip(`cannot-verify-heat: unreadable stop row for ${unreadableHeld.join(', ')}`);
+      // The covered part prices at the widest closing-side stop (several partial stops
+      // price at the loosest); the part no stop covers prices as unstopped.
+      const heatPositions = ch.positions.flatMap((p) => {
+        const markPx = mids[p.coin.toUpperCase()] ?? p.entryPx ?? 0;
+        const cover = stops[p.coin.toUpperCase()]?.covers[p.side === 'long' ? 'A' : 'B'];
+        const stoppedSz = !cover ? 0 : cover.isPositionTpsl ? p.size : Math.min(p.size, cover.coveredSz);
+        return [
+          { sz: stoppedSz, markPx, stopPx: cover?.widestTriggerPx ?? null },
+          { sz: p.size - stoppedSz, markPx, stopPx: null },
+        ];
+      });
       const gateSizeCoins =
         rung.riskUsd != null && rung.stopFrac != null && rung.stopFrac > 0
           ? rung.riskUsd / (markPx * rung.stopFrac)

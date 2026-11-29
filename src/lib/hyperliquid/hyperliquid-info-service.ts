@@ -736,7 +736,8 @@ export interface HlOpenOrder {
   sz: number;
   triggerPx: number | null;
   isTrigger: boolean;
-  reduceOnly: boolean; isPositionTpsl?: boolean;
+  /** flagsMissing: HL left out isTrigger or reduceOnly. Both then read false, but the row may be a stop. */
+  reduceOnly: boolean; isPositionTpsl?: boolean; flagsMissing?: boolean;
   /** e.g. "Stop Market", "Take Profit Market", "Limit". */
   orderType: string;
 }
@@ -759,7 +760,7 @@ export async function fetchOpenOrders(rawAddress: string, network: 'mainnet' | '
     sz: num(o.sz),
     triggerPx: o.triggerPx == null ? null : num(o.triggerPx),
     isTrigger: o.isTrigger === true,
-    reduceOnly: o.reduceOnly === true, isPositionTpsl: o.isPositionTpsl === true,
+    reduceOnly: o.reduceOnly === true, isPositionTpsl: o.isPositionTpsl === true, flagsMissing: typeof o.isTrigger !== 'boolean' || typeof o.reduceOnly !== 'boolean',
     orderType: String(o.orderType ?? ''),
   }));
 }
