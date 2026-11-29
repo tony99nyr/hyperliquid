@@ -52,12 +52,17 @@ let cache: { snapshot: TrendStanceSnapshot; atMs: number } | null = null;
  * checks live HERE, not in the zod schema: a malformed optional var must degrade to
  * "unconfigured", never throw inside validateEnv() and take unrelated routes (incl.
  * the fire path) down with it. Token bar = the route contract, min 16 characters.
+ * A base URL with a query or a fragment is unusable too: the route path cannot go
+ * after it.
  */
-function stanceRouteUrl(baseUrl: string | undefined, token: string | undefined): string | null {
+function stanceRouteUrl(baseUrl: string | undefined, token: string | undefined): URL | null {
   if (!baseUrl || !token || token.length < 16) return null;
   try {
-    const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/trading/stance`);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+    if (/[?#]/.test(baseUrl)) return null;
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    url.pathname = `${url.pathname.replace(/\/$/, '')}/api/trading/stance`;
+    return url;
   } catch {
     return null;
   }
@@ -117,8 +122,8 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
 
   try {
     // Send the Access token only to www.iamrossi.com over HTTPS.
-    const sendAccess = accessId && accessSecret && new URL(url).origin === 'https://www.iamrossi.com';
-    const res = await fetch(url, {
+    const sendAccess = accessId && accessSecret && url.origin === 'https://www.iamrossi.com';
+    const res = await fetch(url.href, {
       headers: {
         Authorization: `Bearer ${token}`,
         // The Cloudflare Access service token, when this deployment has one.

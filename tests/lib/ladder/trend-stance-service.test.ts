@@ -90,13 +90,19 @@ describe('fetchTrendStance', () => {
     expect(await fetchTrendStance(NOW)).toBeNull();
   });
 
-  it('returns null for a malformed or non-http URL, and makes no call', async () => {
-    for (const IAMROSSI_STANCE_URL of ['not a url', 'iamrossi.com', 'ftp://iamrossi.example']) {
+  it('returns null for a malformed or non-http URL, or one with a query or fragment, and makes no call', async () => {
+    for (const IAMROSSI_STANCE_URL of ['not a url', 'iamrossi.com', 'ftp://iamrossi.example', 'https://iamrossi.example/?v=1', 'https://iamrossi.example/#top', 'https://iamrossi.example/?']) {
       env.IAMROSSI_STANCE_URL = IAMROSSI_STANCE_URL;
       expect(isTrendStanceConfigured()).toBe(false);
       await expect(fetchTrendStance(NOW)).resolves.toBeNull();
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps a path in the base URL', async () => {
+    env.IAMROSSI_STANCE_URL = 'https://iamrossi.example/hub/';
+    await fetchTrendStance(NOW);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://iamrossi.example/hub/api/trading/stance');
   });
 
   it('returns null without a token, and makes no call', async () => {

@@ -53,7 +53,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     //    pass loads the armed list — otherwise a rung can fire on the very tick the
     //    thesis died. Runs whenever the stance bridge is configured (even with
     //    drafting off); never fires or closes anything.
-    const trendFlipGuard = await runTrendFlipGuard(Date.now()).catch((e) => ({ checked: -1, disarmed: [], stanceUnreadable: false, error: extractErrorMessage(e) }));
+    const trendFlipGuard = await runTrendFlipGuard(Date.now()).catch((e) => ({ checked: -1, disarmed: [], stanceUnreadable: false, disarmFailed: [], error: extractErrorMessage(e) }));
     const summary = await runLadderWatchTick({ now: Date.now() });
     // Fire pass is DONE — close the dead-man's-switch NOW, before the advisory lanes below.
     // They do candle I/O (the reversion scan fetches up to 8 coins); letting them run first

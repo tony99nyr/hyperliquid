@@ -31,6 +31,8 @@ export interface TrendFlipGuardSummary {
   disarmed: { ladderId: string; reason: string }[];
   /** True when armed trend ladders exist but the stance could not be read this tick. */
   stanceUnreadable: boolean;
+  /** Flipped ladders whose disarm threw: they stay armed. */
+  disarmFailed: { ladderId: string; error: string }[];
 }
 
 /** The scout_heartbeat row that holds the stance outage state across cron instances. */
@@ -109,7 +111,7 @@ export function isRegimeFlipped(stance: TrendStance | null): boolean {
 }
 
 export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuardSummary> {
-  const summary: TrendFlipGuardSummary = { checked: 0, disarmed: [], stanceUnreadable: false };
+  const summary: TrendFlipGuardSummary = { checked: 0, disarmed: [], stanceUnreadable: false, disarmFailed: [] };
 
   // ANCHORED per-ladder match (title starts `<COIN> trend-follow `) — the guard holds
   // disarm authority, so a loose substring must never rope in an operator ladder.
@@ -133,38 +135,49 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
   // A readable snapshot without a ladder's coin leaves that ladder unguarded too.
   const unguarded = armed.filter((l) => !stanceFor(snapshot, l.rungs[0]?.coin ?? '')).length;
 
-  try {
-    await disarmFlipped(armed, snapshot, summary);
-  } finally {
-    // After the disarms, so an outage alert never delays one; also after a disarm throws.
-    await trackStanceOutage(unguarded, armed.length, now, true);
-  }
+  await disarmFlipped(armed, snapshot, summary);
+  // After the disarms, so an outage alert never delays one.
+  await trackStanceOutage(unguarded, armed.length, now, true);
   return summary;
 }
 
+/**
+ * Disarm each flipped ladder. A throw on one ladder does not skip the others: the
+ * summary records it in disarmFailed, so the cron log keeps the disarms that worked.
+ */
 async function disarmFlipped(
   armed: LadderWithRungs[],
   snapshot: TrendStanceSnapshot,
   summary: TrendFlipGuardSummary,
 ): Promise<void> {
   for (const ladder of armed) {
-    const coin = (ladder.rungs[0]?.coin ?? '').toUpperCase();
-    if (!coin) continue;
-    const stance = stanceFor(snapshot, coin);
-    if (!isRegimeFlipped(stance)) continue;
-
-    const why = stance
-      ? `8h stance left bullish (now ${stance.regime}/${Math.round(stance.regimeConfidence * 100)}%, ${stance.position}${stance.enabled ? '' : ', system disabled'})`
-      : 'stance absent for coin';
-    const reason = `trend-flip: ${why}`;
-    if (!(await disarmLadder(ladder.id, reason))) continue; // done or expired meanwhile
-    summary.disarmed.push({ ladderId: ladder.id, reason });
-    const msg =
-      `🛑 Ladder ${ladder.id.slice(0, 8)} "${ladder.title}" AUTO-DISARMED — ${reason}. ` +
-      `Pending rungs will not fire; any open position keeps its resting stop — REVIEW THE EXIT yourself ` +
-      `(the guard never closes). Entry bar was bullish ≥ ${Math.round(TREND_BULLISH_CONF_MIN * 100)}% + holding.`;
-    const session = await getActiveSession().catch(() => null);
-    if (session) await writeAnalysisLog({ sessionId: session.id, source: 'trend-flip-guard', severity: 'warn', message: msg }).catch(() => {});
-    await sendDiscord(msg, 'HL Ladder Guard');
+    try {
+      await disarmIfFlipped(ladder, snapshot, summary);
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      console.warn(`trend-flip-guard: disarm of ${ladder.id} failed: ${error}`);
+      summary.disarmFailed.push({ ladderId: ladder.id, error });
+    }
   }
+}
+
+async function disarmIfFlipped(ladder: LadderWithRungs, snapshot: TrendStanceSnapshot, summary: TrendFlipGuardSummary): Promise<void> {
+  const coin = (ladder.rungs[0]?.coin ?? '').toUpperCase();
+  if (!coin) return;
+  const stance = stanceFor(snapshot, coin);
+  if (!isRegimeFlipped(stance)) return;
+
+  const why = stance
+    ? `8h stance left bullish (now ${stance.regime}/${Math.round(stance.regimeConfidence * 100)}%, ${stance.position}${stance.enabled ? '' : ', system disabled'})`
+    : 'stance absent for coin';
+  const reason = `trend-flip: ${why}`;
+  if (!(await disarmLadder(ladder.id, reason))) return; // done or expired meanwhile
+  summary.disarmed.push({ ladderId: ladder.id, reason });
+  const msg =
+    `🛑 Ladder ${ladder.id.slice(0, 8)} "${ladder.title}" AUTO-DISARMED — ${reason}. ` +
+    `Pending rungs will not fire; any open position keeps its resting stop — REVIEW THE EXIT yourself ` +
+    `(the guard never closes). Entry bar was bullish ≥ ${Math.round(TREND_BULLISH_CONF_MIN * 100)}% + holding.`;
+  const session = await getActiveSession().catch(() => null);
+  if (session) await writeAnalysisLog({ sessionId: session.id, source: 'trend-flip-guard', severity: 'warn', message: msg }).catch(() => {});
+  await sendDiscord(msg, 'HL Ladder Guard');
 }

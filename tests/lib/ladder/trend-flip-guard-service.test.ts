@@ -142,9 +142,25 @@ describe('runTrendFlipGuard stance outage alert', () => {
       { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC' }] },
     ] as never);
     vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [{ ...snapshot('eth').stances[0], regime: 'bearish' }] });
-    vi.mocked(disarmLadder).mockRejectedValue(new Error('db down'));
-    await expect(tick(0)).rejects.toThrow('db down');
+    vi.mocked(disarmLadder).mockRejectedValueOnce(new Error('db down'));
+    const summary = await tick(0);
+    expect(summary.disarmFailed).toEqual([{ ladderId: 'ladder-1-uuid', error: 'db down' }]);
     expect(row?.status).toBe('failing');
+  });
+
+  it('disarms the later flipped ladders when an earlier disarm throws', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH' }] },
+      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC' }] },
+    ] as never);
+    const bearish = { ...snapshot('eth').stances[0], regime: 'bearish' };
+    vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [bearish, { ...bearish, asset: 'btc' }] });
+    vi.mocked(disarmLadder).mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce(true);
+    const summary = await tick(0);
+    expect(summary.disarmed.map((d) => d.ladderId)).toEqual(['ladder-2-uuid']);
+    expect(summary.disarmFailed).toEqual([{ ladderId: 'ladder-1-uuid', error: 'db down' }]);
+    expect(disarmLadder).toHaveBeenCalledWith('ladder-2-uuid', expect.stringContaining('trend-flip'));
+    expect(pages().some((p) => p.includes('ladder-2'))).toBe(true);
   });
 
   it('moves on from a row with a null status', async () => {
