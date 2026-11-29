@@ -67,8 +67,13 @@ const fetchCandles = vi.fn();
 const performLadderRungFire = vi.fn();
 const computeHtfExitIndicators = vi.fn();
 const alertHeldTrendEntries = vi.fn(async () => {});
+const alertThrownFires = vi.fn(async () => {});
+const isLadderLiveEnabled = vi.fn(() => false);
+const isLiveMode = vi.fn(() => false);
 
-vi.mock('@/lib/ladder/ladder-flags', () => ({ isLadderAutofireEnabled: (...a: unknown[]) => isLadderAutofireEnabled(...a) }));
+vi.mock('@/lib/ladder/ladder-flags', () => ({ isLadderAutofireEnabled: (...a: unknown[]) => isLadderAutofireEnabled(...a), isLadderLiveEnabled: () => isLadderLiveEnabled() }));
+vi.mock('@/lib/env/mode', () => ({ isLiveMode: () => isLiveMode() }));
+vi.mock('@/lib/ladder/ladder-fire-threw-alert-service', () => ({ alertThrownFires: (...a: unknown[]) => alertThrownFires(...(a as [])) }));
 vi.mock('@/lib/ladder/ladder-service', () => ({ listLadders: (...a: unknown[]) => listLadders(...a), getLadderWithRungs: (...a: unknown[]) => getLadderWithRungs(...a), markLadderExpired: (...a: unknown[]) => markLadderExpired(...a), disarmLadder: (...a: unknown[]) => disarmLadder(...a) }));
 vi.mock('@/lib/hyperliquid/candle-service', () => ({ fetchCandles: (...a: unknown[]) => fetchCandles(...a) }));
 vi.mock('@/lib/ladder/ladder-fire-service', () => ({ performLadderRungFire: (...a: unknown[]) => performLadderRungFire(...a) }));
@@ -93,6 +98,8 @@ beforeEach(() => {
   getLadderWithRungs.mockResolvedValue(ladder([openRung()]));
   fetchCandles.mockResolvedValue({ candles: [candle(1900), candle(2050), candle(9999)], stale: false });
   performLadderRungFire.mockResolvedValue({ fired: true, skipped: null });
+  isLadderLiveEnabled.mockReturnValue(false);
+  isLiveMode.mockReturnValue(false);
 });
 
 describe('runLadderWatchTick', () => {
@@ -179,6 +186,7 @@ describe('runLadderWatchTick', () => {
     expect(performLadderRungFire).toHaveBeenCalledTimes(3); // L1 once, L2 twice
     expect(s.rungsFired).toBe(2);
     expect(s.fireErrors).toBe(1);
+    expect(alertThrownFires).toHaveBeenCalledWith([{ ladderId: 'L1', ladderTitle: 'T', rungId: 'r1', error: 'env invalid' }], 0);
   });
 
   it('fires a MET rung (completed close 2050 ≥ trigger 2000)', async () => {
@@ -236,6 +244,17 @@ describe('runLadderWatchTick', () => {
     getLadderWithRungs.mockResolvedValue({ ...ladder([openRung(), reduce]), mode: 'live', title: 'ETH trend-follow long — 8h bullish 84%' });
     await runLadderWatchTick({ now: 0 }); // tests run in paper mode
     expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([], 0);
+  });
+
+  it('notes its own overrun skip for a live ladder only while LADDER_LIVE_ENABLED is on', async () => {
+    const reduce = openRung({ id: 'r2', seq: 2, action: 'reduce', reduceFrac: 0.4, triggerPx: 2040, cloid: 'L1:r2' });
+    getLadderWithRungs.mockResolvedValue({ ...ladder([openRung(), reduce]), mode: 'live', title: 'ETH trend-follow long — 8h bullish 84%' });
+    isLiveMode.mockReturnValue(true);
+    await runLadderWatchTick({ now: 0 });
+    expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([], 0);
+    isLadderLiveEnabled.mockReturnValue(true);
+    await runLadderWatchTick({ now: 0 });
+    expect(alertHeldTrendEntries).toHaveBeenLastCalledWith([expect.objectContaining({ rungId: 'r1', reason: 'trend-entry-overrun' })], 0);
   });
 
   it('still returns the tick summary when the held note throws', async () => {

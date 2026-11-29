@@ -11,7 +11,7 @@
  */
 
 import 'server-only';
-import { isLadderAutofireEnabled } from './ladder-flags';
+import { isLadderAutofireEnabled, isLadderLiveEnabled } from './ladder-flags';
 import { listLadders, getLadderWithRungs, markLadderExpired, disarmLadder } from './ladder-service';
 import { evaluateLadderRungs, type RungMarketSnapshot } from './ladder-trigger-evaluator';
 import { snapshotFromCandleResult } from './ladder-watch-business-logic';
@@ -24,6 +24,7 @@ import type { LadderWithRungs } from './ladder-types';
 import { isTrendEntryOverrun, isTrendEntryRung } from './trend-entry-gate-business-logic';
 import { isNotedHoldReason, type HeldEntry } from './trend-entry-held-business-logic';
 import { alertHeldTrendEntries } from './trend-entry-held-alert-service';
+import { alertThrownFires, type ThrownFire } from './ladder-fire-threw-alert-service';
 import { isLiveMode } from '@/lib/env/mode';
 import { fetchCandles } from '@/lib/hyperliquid/candle-service';
 import type { CandleInterval } from '@/lib/hyperliquid/candle-service-business-logic';
@@ -147,6 +148,7 @@ export async function runLadderWatchTick(args: { now: number; skipLadderIds?: Re
   let rungsFired = 0;
   let fireErrors = 0;
   const held: HeldEntry[] = [];
+  const thrown: ThrownFire[] = [];
   const fires: LadderWatchSummary['fires'] = [];
   for (const l of ladders) {
     let threw = false;
@@ -179,21 +181,24 @@ export async function runLadderWatchTick(args: { now: number; skipLadderIds?: Re
           fireErrors++;
           const msg = err instanceof Error ? err.message : String(err);
           console.warn(`ladder-watch: fire of ${l.id}/${e.rungId} threw: ${msg}`);
+          thrown.push({ ladderId: l.id, ladderTitle: l.title, rungId: e.rungId, error: msg });
           result = { fired: false, skipped: `fire-threw: ${msg.slice(0, 200)}` };
         }
       }
       if (result.fired) rungsFired++;
       fires.push({ ladderId: l.id, rungId: e.rungId, result });
       // The watcher's own overrun skip runs before the fire path's mode check: note it
-      // only for a ladder this deployment may fire (2b), so a paper box never pages a live one.
-      const ownMode = (l.mode === 'live') === isLiveMode();
-      if (rung && isTrendEntryRung(l.title, rung) && isNotedHoldReason(result.skipped) && (ownMode || !overrun)) {
+      // only for a ladder this deployment may fire (2b and 2c), so a paper box never pages
+      // a live one, and a live box with LADDER_LIVE_ENABLED off pages none.
+      const ownMode = () => (l.mode === 'live' ? isLiveMode() && isLadderLiveEnabled() : !isLiveMode());
+      if (rung && isTrendEntryRung(l.title, rung) && isNotedHoldReason(result.skipped) && (!overrun || ownMode())) {
         held.push({ ladderId: l.id, ladderTitle: l.title, rungId: rung.id, coin: rung.coin, action: rung.action, reason: result.skipped });
       }
     }
   }
 
-  // After every fire, so the note never delays one. Advisory and fail-soft.
+  // After every fire, so an alert never delays one. Both are fail-soft.
+  await alertThrownFires(thrown, args.now);
   await alertHeldTrendEntries(held, args.now).catch((err) => console.warn(`ladder-watch: held-entry note failed: ${err instanceof Error ? err.message : String(err)}`));
   return { autofireOff: false, laddersEvaluated: ladders.length, rungsMet, rungsFired, fireErrors, fires };
 }
