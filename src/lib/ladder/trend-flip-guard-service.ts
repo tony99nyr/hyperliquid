@@ -7,18 +7,24 @@
  * has LEFT bullish (regime flip) or gone to cash on the coin, the entry thesis is
  * dead → disarmLadder + alert (analysis_log + Discord). The native resting stop
  * keeps protecting any open position; CLOSING stays human. An unreadable stance is
- * "cannot verify" — the guard does nothing (never treats an outage as a flip; the
- * ladder's own expiry is the backstop). Runs from the ladder-watch cron, .catch'd.
+ * "cannot verify" — the guard disarms nothing (never treats an outage as a flip; the
+ * ladder's own expiry is the backstop), but it sends one alert per outage, so the
+ * operator knows the armed trend ladders are unguarded. The outage state lives on a
+ * scout_heartbeat row (source 'trend-stance'), so the cron's separate instances share
+ * it. Runs from the ladder-watch cron, .catch'd.
  * **This service can never fire, open, or close anything.**
  */
 
 import 'server-only';
 import { listLaddersWithRungs, disarmLadder } from './ladder-service';
-import { fetchTrendStance, stanceFor, isTrendStanceConfigured, TREND_BULLISH_CONF_MIN, type TrendStance } from './trend-stance-service';
+import { fetchTrendStance, stanceFor, TREND_BULLISH_CONF_MIN, type TrendStance, type TrendStanceSnapshot } from './trend-stance-service';
+import type { LadderWithRungs } from './ladder-types';
 import { isTrendLadderTitle } from './trend-alert-business-logic';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { getActiveSession } from '@/lib/cockpit/session-service';
 import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
+import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
+import { parseStanceOutageStatus, stanceOutageStep } from './trend-stance-outage-business-logic';
 
 export interface TrendFlipGuardSummary {
   checked: number;
@@ -27,6 +33,69 @@ export interface TrendFlipGuardSummary {
   stanceUnreadable: boolean;
 }
 
+/** The scout_heartbeat row that holds the stance outage state across cron instances. */
+export const STANCE_OUTAGE_SOURCE = 'trend-stance';
+
+/**
+ * Advance the outage state (pure rules: trend-stance-outage-business-logic.ts) and send
+ * its Discord alert. Delivery is at least once: the alert goes out BEFORE the state
+ * write, so a failed send, or an instance that stops between the two, leaves the old
+ * state and the next tick sends again. The write is a compare-and-set on the status and
+ * start time that this tick read, so a slow tick never overwrites a newer state; when a
+ * newer state contradicts the alert this tick sent, a correction follows. Two
+ * overlapping instances can both send the same alert; a duplicate beats a lost one.
+ * Discord only: an analysis_log line would repeat with each retry. Fail-soft: an error
+ * here never stops the guard.
+ */
+async function trackStanceOutage(unguardedCount: number, armedCount: number, now: number, stanceRead: boolean): Promise<void> {
+  try {
+    const client = getServiceRoleClient();
+    const rows = () => client.from('scout_heartbeat');
+    const { data, error } = await rows().select('status, last_tick_at').eq('source', STANCE_OUTAGE_SOURCE).maybeSingle();
+    if (error) return void console.warn(`trend-flip-guard: outage state read failed: ${error.message}`);
+    const row = data as { status: string | null; last_tick_at: string } | null;
+    const since = row ? Date.parse(row.last_tick_at) : NaN;
+    const step = stanceOutageStep(parseStanceOutageStatus(row?.status), Number.isFinite(since) ? since : null, unguardedCount > 0, armedCount > 0, now);
+    if (!step) return;
+
+    if (step.alert) {
+      const msg =
+        step.alert === 'down'
+          ? `⚠️ Trend flip guard ${stanceRead ? 'has NO STANCE' : 'CANNOT READ the iamrossi 8h stance'} for ${unguardedCount} of ${armedCount} armed trend ladder(s): ` +
+            `a regime flip will not disarm them until the stance is readable again (ladder expiry is the backstop). ` +
+            (stanceRead
+              ? `The stance reads, but has no entry for their coin: check the iamrossi stance route.`
+              : `Check IAMROSSI_STANCE_URL / IAMROSSI_STANCE_TOKEN and the iamrossi stance route.`)
+          : step.alert === 'up'
+            ? `✅ Trend flip guard reads the iamrossi 8h stance again; the armed trend ladders are guarded.`
+            : `✅ Trend flip guard: no trend ladder is armed now, so the stance outage no longer leaves one unguarded (the stance was not checked again).`;
+      if (!(await sendDiscord(msg, 'HL Ladder Guard'))) return; // the next tick sends again
+    }
+
+    const change = { status: step.next, detail: step.next === 'ok' ? null : `${unguardedCount} armed trend ladder(s) without a readable stance`, ...(step.keepSince ? {} : { last_tick_at: new Date(now).toISOString() }) };
+    let write;
+    if (row) {
+      const update = rows().update(change).eq('source', STANCE_OUTAGE_SOURCE).eq('last_tick_at', row.last_tick_at);
+      write = await (row.status === null ? update.is('status', null) : update.eq('status', row.status)).select('status');
+    } else {
+      write = await rows().upsert({ source: STANCE_OUTAGE_SOURCE, last_tick_at: new Date(now).toISOString(), ...change }, { onConflict: 'source', ignoreDuplicates: true }).select('status');
+    }
+    if (write.error) return void console.warn(`trend-flip-guard: outage state write failed: ${write.error.message}`);
+    if (!step.alert || (write.data ?? []).length > 0) return;
+    // A newer tick changed the state between this tick's read and its write. When that
+    // state contradicts the alert just sent, say so, so the operator is not left with it.
+    const latest = await rows().select('status').eq('source', STANCE_OUTAGE_SOURCE).maybeSingle();
+    const latestStatus = parseStanceOutageStatus((latest.data as { status?: string | null } | null)?.status);
+    if (!latest.error && (latestStatus === 'unreadable') !== (step.next === 'unreadable')) {
+      await sendDiscord(
+        `↩️ Trend flip guard: a concurrent check overtook the last stance alert. Stance outage state now: ${latestStatus}; the next checks confirm it.`,
+        'HL Ladder Guard',
+      );
+    }
+  } catch (e) {
+    console.warn(`trend-flip-guard: outage tracking failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 /**
  * A flip = the system is readable and has left the bullish-and-holding state that
@@ -41,7 +110,6 @@ export function isRegimeFlipped(stance: TrendStance | null): boolean {
 
 export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuardSummary> {
   const summary: TrendFlipGuardSummary = { checked: 0, disarmed: [], stanceUnreadable: false };
-  if (!isTrendStanceConfigured()) return summary;
 
   // ANCHORED per-ladder match (title starts `<COIN> trend-follow `) — the guard holds
   // disarm authority, so a loose substring must never rope in an operator ladder.
@@ -49,14 +117,36 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
     isTrendLadderTitle(l.title, l.rungs[0]?.coin ?? undefined),
   );
   summary.checked = armed.length;
-  if (armed.length === 0) return summary;
-
-  const snapshot = await fetchTrendStance(now);
-  if (!snapshot) {
-    summary.stanceUnreadable = true; // surfaced in the cron summary; no Discord (would spam every 5min tick)
+  if (armed.length === 0) {
+    await trackStanceOutage(0, 0, now, false); // resets a stale outage state, sends nothing
     return summary;
   }
 
+  // Null also covers a missing or malformed URL/token: an armed trend ladder with no
+  // readable stance is unguarded, whatever the cause.
+  const snapshot = await fetchTrendStance(now);
+  if (!snapshot) {
+    summary.stanceUnreadable = true;
+    await trackStanceOutage(armed.length, armed.length, now, false);
+    return summary;
+  }
+  // A readable snapshot without a ladder's coin leaves that ladder unguarded too.
+  const unguarded = armed.filter((l) => !stanceFor(snapshot, l.rungs[0]?.coin ?? '')).length;
+
+  try {
+    await disarmFlipped(armed, snapshot, summary);
+  } finally {
+    // After the disarms, so an outage alert never delays one; also after a disarm throws.
+    await trackStanceOutage(unguarded, armed.length, now, true);
+  }
+  return summary;
+}
+
+async function disarmFlipped(
+  armed: LadderWithRungs[],
+  snapshot: TrendStanceSnapshot,
+  summary: TrendFlipGuardSummary,
+): Promise<void> {
   for (const ladder of armed) {
     const coin = (ladder.rungs[0]?.coin ?? '').toUpperCase();
     if (!coin) continue;
@@ -75,7 +165,6 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
       `(the guard never closes). Entry bar was bullish ≥ ${Math.round(TREND_BULLISH_CONF_MIN * 100)}% + holding.`;
     const session = await getActiveSession().catch(() => null);
     if (session) await writeAnalysisLog({ sessionId: session.id, source: 'trend-flip-guard', severity: 'warn', message: msg }).catch(() => {});
-    await sendDiscord(msg, 'HL Ladder Guard').catch(() => {});
+    await sendDiscord(msg, 'HL Ladder Guard');
   }
-  return summary;
 }

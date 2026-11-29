@@ -42,7 +42,7 @@ export function useScoutHeartbeat(opts: { enabled?: boolean } = {}): RealtimeTab
     filter: null,
     orderColumn: 'last_tick_at',
     orderAscending: false,
-    // Room for every source (scout x2, prod crons x2, reconcile-ok) plus headroom: the
+    // Room for every source (scout x2, prod crons x2, reconcile-ok, trend-stance) plus headroom: the
     // Scout tab finds its rows by source, and a full window would drop the slowest one.
     limit: 10,
     enabled: opts.enabled ?? true,

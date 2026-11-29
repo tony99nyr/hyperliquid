@@ -9,7 +9,7 @@ vi.mock('server-only', () => ({}));
 const env: Record<string, string | undefined> = {};
 vi.mock('@/lib/env/env', () => ({ validateEnv: () => env }));
 
-import { clearTrendStanceCache, fetchTrendStance } from '@/lib/ladder/trend-stance-service';
+import { clearTrendStanceCache, fetchTrendStance, isTrendStanceConfigured } from '@/lib/ladder/trend-stance-service';
 
 const NOW = Date.UTC(2026, 10, 24, 12, 0, 0);
 const body = (generatedAt: number, regime = 'bullish') => ({
@@ -88,6 +88,15 @@ describe('fetchTrendStance', () => {
     expect(await fetchTrendStance(NOW)).toBeNull();
     fetchMock.mockRejectedValueOnce(new Error('ECONNRESET'));
     expect(await fetchTrendStance(NOW)).toBeNull();
+  });
+
+  it('returns null for a malformed or non-http URL, and makes no call', async () => {
+    for (const IAMROSSI_STANCE_URL of ['not a url', 'iamrossi.com', 'ftp://iamrossi.example']) {
+      env.IAMROSSI_STANCE_URL = IAMROSSI_STANCE_URL;
+      expect(isTrendStanceConfigured()).toBe(false);
+      await expect(fetchTrendStance(NOW)).resolves.toBeNull();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('returns null without a token, and makes no call', async () => {

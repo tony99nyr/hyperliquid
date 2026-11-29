@@ -104,10 +104,11 @@ const envSchema = z.object({
   // read-only GET /api/trading/stance). Unset ⇒ fetchTrendStance() returns null and the
   // trend-alert lane + flip guard simply no-op. READ-ONLY consumer, contractually
   // fail-open: an iamrossi outage must never break anything here. ---
-  // Deliberately loose (.min would make validateEnv THROW app-wide on a typo'd
-  // optional var, taking the ladder watcher down with it): the ≥16-char contract
-  // is enforced in trend-stance-service, where too-short degrades to "unconfigured".
-  IAMROSSI_STANCE_URL: z.string().url().optional(),
+  // Deliberately loose (.min or .url would make validateEnv THROW app-wide on a typo'd
+  // optional var, taking the ladder watcher down with it): the ≥16-char token contract
+  // and the http(s) URL parse are enforced in trend-stance-service, where a bad value
+  // degrades to "unconfigured".
+  IAMROSSI_STANCE_URL: z.string().optional(),
   IAMROSSI_STANCE_TOKEN: z.string().optional(),
   // The Cloudflare Access service token of this deployment's iamrossi caller
   // (hl-cockpit on Vercel, the only stance reader today). Sent as the CF-Access-Client-Id

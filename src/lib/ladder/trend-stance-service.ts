@@ -47,12 +47,25 @@ const MAX_STANCE_AGE_MS = 9 * 60 * 60 * 1000;
 
 let cache: { snapshot: TrendStanceSnapshot; atMs: number } | null = null;
 
+/**
+ * The stance route URL, or null when the base URL or the token is unusable. Both
+ * checks live HERE, not in the zod schema: a malformed optional var must degrade to
+ * "unconfigured", never throw inside validateEnv() and take unrelated routes (incl.
+ * the fire path) down with it. Token bar = the route contract, min 16 characters.
+ */
+function stanceRouteUrl(baseUrl: string | undefined, token: string | undefined): string | null {
+  if (!baseUrl || !token || token.length < 16) return null;
+  try {
+    const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/trading/stance`);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isTrendStanceConfigured(): boolean {
   const env = validateEnv();
-  // Token length is enforced HERE (route contract: min 16), not in the zod schema —
-  // a too-short optional var must degrade to "unconfigured", never throw inside
-  // validateEnv() and take unrelated routes (incl. the fire path) down with it.
-  return Boolean(env.IAMROSSI_STANCE_URL && (env.IAMROSSI_STANCE_TOKEN?.length ?? 0) >= 16);
+  return stanceRouteUrl(env.IAMROSSI_STANCE_URL, env.IAMROSSI_STANCE_TOKEN) !== null;
 }
 
 /** Test hook — clears the in-module cache. */
@@ -91,19 +104,18 @@ let warnedHalfAccess = false;
  */
 export async function fetchTrendStance(now: number = Date.now()): Promise<TrendStanceSnapshot | null> {
   const env = validateEnv();
-  const baseUrl = env.IAMROSSI_STANCE_URL;
   const token = env.IAMROSSI_STANCE_TOKEN;
+  const url = stanceRouteUrl(env.IAMROSSI_STANCE_URL, token);
   const accessId = env.IAMROSSI_STANCE_ACCESS_CLIENT_ID?.trim();
   const accessSecret = env.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET?.trim();
   if (Boolean(accessId) !== Boolean(accessSecret) && !warnedHalfAccess) {
     warnedHalfAccess = true;
     console.warn('trend-stance: set both IAMROSSI_STANCE_ACCESS_CLIENT_ID and _CLIENT_SECRET, or neither; sending no Access headers');
   }
-  if (!baseUrl || !token || token.length < 16) return null; // same bar as isTrendStanceConfigured
+  if (!url) return null; // same bar as isTrendStanceConfigured
   if (cache && now - cache.atMs < CACHE_TTL_MS) return cache.snapshot;
 
   try {
-    const url = `${baseUrl.replace(/\/$/, '')}/api/trading/stance`;
     // Send the Access token only to www.iamrossi.com over HTTPS.
     const sendAccess = accessId && accessSecret && new URL(url).origin === 'https://www.iamrossi.com';
     const res = await fetch(url, {
