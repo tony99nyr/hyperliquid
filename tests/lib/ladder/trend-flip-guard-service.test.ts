@@ -75,7 +75,7 @@ beforeEach(() => {
   afterRead = null;
   vi.mocked(sendDiscord).mockResolvedValue(true);
   vi.mocked(listLaddersWithRungs).mockResolvedValue([
-    { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH' }] },
+    { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open' }] },
   ] as never);
   vi.mocked(getServiceRoleClient).mockReturnValue({ from: () => fakeTable() } as never);
 });
@@ -139,8 +139,8 @@ describe('runTrendFlipGuard stance outage alert', () => {
 
   it('still tracks the outage when a disarm throws', async () => {
     vi.mocked(listLaddersWithRungs).mockResolvedValue([
-      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH' }] },
-      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC' }] },
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open' }] },
+      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC', action: 'open' }] },
     ] as never);
     vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [{ ...snapshot('eth').stances[0], regime: 'bearish' }] });
     vi.mocked(disarmLadder).mockRejectedValueOnce(new Error('db down'));
@@ -151,8 +151,8 @@ describe('runTrendFlipGuard stance outage alert', () => {
 
   it('disarms the later flipped ladders when an earlier disarm throws', async () => {
     vi.mocked(listLaddersWithRungs).mockResolvedValue([
-      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH' }] },
-      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC' }] },
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open' }] },
+      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC', action: 'open' }] },
     ] as never);
     const bearish = { ...snapshot('eth').stances[0], regime: 'bearish' };
     vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [bearish, { ...bearish, asset: 'btc' }] });
@@ -166,8 +166,8 @@ describe('runTrendFlipGuard stance outage alert', () => {
 
   it('sends one alert for the failed disarms of a tick, retries a failed send, then waits 30 min', async () => {
     vi.mocked(listLaddersWithRungs).mockResolvedValue([
-      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h\n**fake** [fix](https://x.example)', rungs: [{ coin: 'ETH' }] },
-      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC' }] },
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h\n**fake** [fix](https://x.example)', rungs: [{ coin: 'ETH', action: 'open' }] },
+      { id: 'ladder-2-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'BTC', action: 'open' }] },
     ] as never);
     const bearish = { ...snapshot('eth').stances[0], regime: 'bearish' };
     vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [bearish, { ...bearish, asset: 'btc' }] });
@@ -234,5 +234,48 @@ describe('runTrendFlipGuard stance outage alert', () => {
     expect(pages()[0]).toContain('CANNOT READ');
     expect(pages()[1]).toContain('overtook the last stance alert');
     expect(row?.status).toBe('ok');
+  });
+
+  it('checks each entry rung coin: disarms on a flip of a non-first entry coin', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'reduce' }, { coin: 'BTC', action: 'open' }] },
+    ] as never);
+    const bullishEth = snapshot('eth').stances[0];
+    vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [bullishEth, { ...bullishEth, asset: 'btc', regime: 'bearish' }] });
+    const summary = await tick(0);
+    expect(summary.disarmed).toEqual([{ ladderId: 'ladder-1-uuid', reason: expect.stringContaining('BTC 8h stance left bullish') }]);
+  });
+
+  it('counts a ladder as unguarded when the stance lacks any one of its entry coins', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open' }, { coin: 'BTC', action: 'add' }] },
+    ] as never);
+    vi.mocked(fetchTrendStance).mockResolvedValue(snapshot('eth'));
+    for (let n = 0; n <= 2; n++) await tick(n);
+    expect(pages()).toHaveLength(1);
+    expect(pages()[0]).toContain('no entry for their coin');
+  });
+
+  it('matches on the anchored title alone, and never on a loose substring', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'BTC trend-follow 8h', rungs: [{ coin: 'ETH', action: 'open' }] },
+      { id: 'ladder-2-uuid', title: 'my ETH trend-follow idea', rungs: [{ coin: 'ETH', action: 'open' }] },
+    ] as never);
+    vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('eth'), stances: [{ ...snapshot('eth').stances[0], regime: 'bearish' }] });
+    const summary = await tick(0);
+    expect(summary.checked).toBe(1);
+    expect(summary.disarmed.map((d) => d.ladderId)).toEqual(['ladder-1-uuid']);
+  });
+
+  it('never disarms or counts a trend ladder with no entry rung: it only manages an exit', async () => {
+    vi.mocked(listLaddersWithRungs).mockResolvedValue([
+      { id: 'ladder-1-uuid', title: 'ETH trend-follow 8h', rungs: [{ coin: 'BTC', action: 'reduce' }] },
+    ] as never);
+    vi.mocked(fetchTrendStance).mockResolvedValue({ ...snapshot('btc'), stances: [{ ...snapshot('btc').stances[0], regime: 'bearish' }] });
+    for (let n = 0; n <= 2; n++) expect((await tick(n)).checked).toBe(0);
+    vi.mocked(fetchTrendStance).mockResolvedValue(null); // an outage pauses no entry of it either
+    for (let n = 3; n <= 6; n++) await tick(n);
+    expect(disarmLadder).not.toHaveBeenCalled();
+    expect(pages()).toEqual([]);
   });
 });

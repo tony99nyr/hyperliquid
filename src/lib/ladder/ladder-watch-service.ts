@@ -41,6 +41,8 @@ export interface LadderWatchSummary {
   laddersEvaluated: number;
   rungsMet: number;
   rungsFired: number;
+  /** Fires that threw (recorded in `fires` as a `fire-threw:` skip). The cron route pings the healthcheck `fail` when it is above 0. */
+  fireErrors: number;
   fires: Array<{ ladderId: string; rungId: string; result: LadderFireResult }>;
 }
 
@@ -51,7 +53,7 @@ export interface LadderWatchSummary {
  * sweep still apply to them (both only reduce risk). The next tick retries the disarm.
  */
 export async function runLadderWatchTick(args: { now: number; skipLadderIds?: ReadonlySet<string> }): Promise<LadderWatchSummary> {
-  const empty: LadderWatchSummary = { autofireOff: true, laddersEvaluated: 0, rungsMet: 0, rungsFired: 0, fires: [] };
+  const empty: LadderWatchSummary = { autofireOff: true, laddersEvaluated: 0, rungsMet: 0, rungsFired: 0, fireErrors: 0, fires: [] };
   // Kill-switch: do NO work (no candle fetches, no fires) when autofire is off. The fire
   // path re-checks this too — this just avoids the cost when it's disabled.
   if (!isLadderAutofireEnabled()) return empty;
@@ -140,8 +142,10 @@ export async function runLadderWatchTick(args: { now: number; skipLadderIds?: Re
 
   let rungsMet = 0;
   let rungsFired = 0;
+  let fireErrors = 0;
   const fires: LadderWatchSummary['fires'] = [];
   for (const l of ladders) {
+    let threw = false;
     // An open/add past its entry deadline is not evaluated (the fire path re-checks).
     // The ladder stays armed: its management rungs still serve an entry that fired in time.
     const evals = evaluateLadderRungs(l.rungs.filter((r) => !entryGateClosed(r, args.now)), snapshots);
@@ -155,13 +159,29 @@ export async function runLadderWatchTick(args: { now: number; skipLadderIds?: Re
       const close = rung ? snapshots[rung.coin.toUpperCase()]?.completedClose : undefined;
       const overrun = rung != null && isTrendEntryRung(l.title, rung) && close != null && isTrendEntryOverrun(l.rungs, rung, close, args.now);
       // performLadderRungFire owns ALL the safety (claim, precondition, guards, kill-switch).
-      const result: LadderFireResult = overrun
-        ? { fired: false, skipped: 'trend-entry-overrun' }
-        : await performLadderRungFire({ ladderId: l.id, rungId: e.rungId, now: args.now });
+      // A throw (env validation, say) is recorded as a skip, so it never stops the other
+      // ladders' fires this tick. It still counts in fireErrors, so the cron route pings
+      // the healthcheck `fail`: a throw after the claim can follow a real fill. The rest
+      // of the same ladder waits for the next tick: its state after a part-done fire is
+      // not known here.
+      let result: LadderFireResult;
+      if (threw) result = { fired: false, skipped: 'ladder-fire-threw-earlier' };
+      else if (overrun) result = { fired: false, skipped: 'trend-entry-overrun' };
+      else {
+        try {
+          result = await performLadderRungFire({ ladderId: l.id, rungId: e.rungId, now: args.now });
+        } catch (err) {
+          threw = true;
+          fireErrors++;
+          const msg = err instanceof Error ? err.message : String(err);
+          console.warn(`ladder-watch: fire of ${l.id}/${e.rungId} threw: ${msg}`);
+          result = { fired: false, skipped: `fire-threw: ${msg.slice(0, 200)}` };
+        }
+      }
       if (result.fired) rungsFired++;
       fires.push({ ladderId: l.id, rungId: e.rungId, result });
     }
   }
 
-  return { autofireOff: false, laddersEvaluated: ladders.length, rungsMet, rungsFired, fires };
+  return { autofireOff: false, laddersEvaluated: ladders.length, rungsMet, rungsFired, fireErrors, fires };
 }

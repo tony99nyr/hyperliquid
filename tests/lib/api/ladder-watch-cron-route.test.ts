@@ -31,6 +31,8 @@ vi.mock('@/lib/ladder/ladder-flags', () => ({
   isEventPrepCronEnabled: () => false,
 }));
 vi.mock('@/lib/ladder/ladder-watch-service', () => ({ runLadderWatchTick: (...a: unknown[]) => runLadderWatchTick(...a) }));
+const pingHealthcheck = vi.fn(async () => {});
+vi.mock('@/lib/infrastructure/monitoring/healthcheck', () => ({ pingHealthcheck: (...a: unknown[]) => pingHealthcheck(...(a as [])) }));
 vi.mock('@/lib/ladder/trend-flip-guard-service', () => ({ runTrendFlipGuard: (...a: unknown[]) => runTrendFlipGuard(...a) }));
 
 import { GET } from '@/app/api/cron/ladder-watch/route';
@@ -42,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getLadderCronSecret.mockReturnValue('cron-secret');
   verifyCronBearer.mockReturnValue(true);
-  runLadderWatchTick.mockResolvedValue({ autofireOff: false, laddersEvaluated: 1, rungsMet: 0, rungsFired: 0, fires: [] });
+  runLadderWatchTick.mockResolvedValue({ autofireOff: false, laddersEvaluated: 1, rungsMet: 0, rungsFired: 0, fireErrors: 0, fires: [] });
   runTrendFlipGuard.mockResolvedValue({ checked: 0, disarmed: [], stanceUnreadable: false, disarmFailed: [] });
 });
 
@@ -76,5 +78,17 @@ describe('GET /api/cron/ladder-watch', () => {
   it('500 (not a thrown 200) when the tick throws', async () => {
     runLadderWatchTick.mockRejectedValue(new Error('boom'));
     expect((await GET(req())).status).toBe(500);
+  });
+
+  it('pings the healthcheck fail, and answers ok false, when a fire threw in the tick', async () => {
+    runLadderWatchTick.mockResolvedValue({ autofireOff: false, laddersEvaluated: 2, rungsMet: 2, rungsFired: 1, fireErrors: 1, fires: [] });
+    const res = await GET(req());
+    expect((pingHealthcheck.mock.calls as unknown[][]).map((c) => c[1])).toEqual(['start', 'fail']);
+    expect((await res.json()).ok).toBe(false);
+  });
+
+  it('pings the healthcheck success on a clean tick', async () => {
+    await GET(req());
+    expect((pingHealthcheck.mock.calls as unknown[][]).map((c) => c[1])).toEqual(['start', 'success']);
   });
 });

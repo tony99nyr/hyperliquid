@@ -161,6 +161,24 @@ describe('runLadderWatchTick', () => {
     expect(fetchCandles).not.toHaveBeenCalled();
   });
 
+  it('records a thrown fire as a skip, still fires the other ladders, and holds the rest of that ladder', async () => {
+    listLadders.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }]);
+    getLadderWithRungs.mockImplementation(async (id: string) => ({
+      ...ladder([openRung({ ladderId: id, cloid: `${id}:r1` }), openRung({ id: 'r2', ladderId: id, action: 'reduce', triggerPx: 2010, cloid: `${id}:r2` })]),
+      id,
+    }));
+    performLadderRungFire.mockImplementation(async (a: { ladderId: string }) => {
+      if (a.ladderId === 'L1') throw new Error('env invalid');
+      return { fired: true, skipped: null };
+    });
+    const s = await runLadderWatchTick({ now: 0 });
+    const l1 = s.fires.filter((f) => f.ladderId === 'L1').map((f) => f.result.skipped);
+    expect(l1).toEqual(['fire-threw: env invalid', 'ladder-fire-threw-earlier']);
+    expect(performLadderRungFire).toHaveBeenCalledTimes(3); // L1 once, L2 twice
+    expect(s.rungsFired).toBe(2);
+    expect(s.fireErrors).toBe(1);
+  });
+
   it('fires a MET rung (completed close 2050 ≥ trigger 2000)', async () => {
     const s = await runLadderWatchTick({ now: 0 });
     expect(s.rungsMet).toBe(1);

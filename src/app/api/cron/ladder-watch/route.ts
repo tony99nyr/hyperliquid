@@ -61,7 +61,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // They do candle I/O (the reversion scan fetches up to 8 coins); letting them run first
     // would defer the 'success' ping and could trip the external check on a perfectly healthy
     // fire tick. Wrapped: a healthcheck-endpoint blip must never flip a good tick to 'fail'.
-    await pingHealthcheck(hcUrl, 'success').catch(() => {});
+    // A fire that threw pings 'fail': the tick caught it so the other ladders still fired,
+    // but a throw after the claim can follow a real fill, so the operator must look.
+    await pingHealthcheck(hcUrl, summary.fireErrors > 0 ? 'fail' : 'success').catch(() => {});
     // SIDE-LANE THROTTLE (08-18, Vercel Active-CPU budget): the FIRE pass above runs
     // every external-cron tick (~2min) — its latency is sacred. The advisory side lanes
     // below don't need that cadence; they run only on ticks landing in the first 2
@@ -119,7 +121,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const eventPrepAlert = fullTick
       ? await runEventPrepCron(Date.now(), isEventPrepCronEnabled()).catch((e) => ({ pinged: null, error: extractErrorMessage(e) }))
       : throttled;
-    return NextResponse.json({ ok: true, ...summary, fullTick, leaderGuard, expiryAlerts, priceAlerts, scoutHeartbeats, stewardProposals, reversionAlert, trendAlert, runawayAlert, htfTrendAlert, trendFlipGuard, eventPrepAlert });
+    return NextResponse.json({ ok: summary.fireErrors === 0, ...summary, fullTick, leaderGuard, expiryAlerts, priceAlerts, scoutHeartbeats, stewardProposals, reversionAlert, trendAlert, runawayAlert, htfTrendAlert, trendFlipGuard, eventPrepAlert });
   } catch (e) {
     await pingHealthcheck(hcUrl, 'fail');
     return NextResponse.json({ ok: false, error: extractErrorMessage(e) }, { status: 500 });
