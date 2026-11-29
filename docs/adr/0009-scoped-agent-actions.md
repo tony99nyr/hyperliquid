@@ -104,7 +104,8 @@ The execution site is `src/lib/agent-actions/agent-action-service.ts`.
 2. In the Vercel dashboard, set `AGENT_ACTION_TOKEN` to the token and
    `AGENT_ACTIONS_ENABLED` to `true` for Production. Redeploy.
 3. In the local `.env.local`, set `AGENT_ACTION_TOKEN` to the same token and
-   `AGENT_ACTION_URL` to the production base URL.
+   `AGENT_ACTION_URL` to `https://hyperliquid-rouge.vercel.app`. Do not use
+   `hl.iamrossi.com`: Cloudflare Access refuses machine calls there.
 
 Do not paste the token into a chat or a commit.
 

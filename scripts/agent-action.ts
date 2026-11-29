@@ -10,7 +10,8 @@
  * prints the request and stops, with no network call. The agent passes the flag only
  * after the operator said yes in the conversation.
  *
- * Needs AGENT_ACTION_URL (the production base URL) and AGENT_ACTION_TOKEN in the
+ * Needs AGENT_ACTION_URL (https://hyperliquid-rouge.vercel.app, not hl.iamrossi.com:
+ * Cloudflare Access refuses machine calls there) and AGENT_ACTION_TOKEN in the
  * environment or in .env.local. The token is never printed.
  *
  * Usage:
@@ -54,11 +55,19 @@ run(async () => {
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify(request),
     signal: AbortSignal.timeout(TIMEOUT_MS),
+    // A redirect (for example to a Cloudflare Access login page) must not read as success.
+    redirect: 'manual',
   });
   const text = await res.text();
   line(`HTTP ${res.status}`);
   line(text.slice(0, 1200));
-  if (!res.ok) {
+  let reportedOk = false;
+  try {
+    reportedOk = (JSON.parse(text) as { ok?: unknown }).ok === true;
+  } catch {
+    /* not JSON: not a route answer */
+  }
+  if (!res.ok || !reportedOk) {
     line('NOT DONE. On a 500 or a timeout the outcome is UNKNOWN: read the position before any retry.');
     // A refusal can still name an order that rests (a take-profit placed, then a changed position).
     if (/"takeProfitOid":\d+/.test(text)) line('A take-profit order RESTS on the exchange (see takeProfitOid): read the open orders.');

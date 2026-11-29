@@ -30,7 +30,7 @@ NAS or desktop cannot move money.
 
 | Thing | Job | If it dies |
 |---|---|---|
-| **Vercel prod** (`hyperliquid-rouge.vercel.app`) | The cockpit UI + every executor: ladder fire path, auto-exit executor, reconcile. Holds `HL_AGENT_PRIVATE_KEY` and the ladder switches (see the runbook, "The three switches"). | Nothing fires; resting HL stops still protect open positions. |
+| **Vercel prod** (cockpit at `hl.iamrossi.com` behind Access; the cron and agent callers use `hyperliquid-rouge.vercel.app`) | The cockpit UI + every executor: ladder fire path, auto-exit executor, reconcile. Holds `HL_AGENT_PRIVATE_KEY` and the ladder switches (see the runbook, "The three switches"). | Nothing fires; resting HL stops still protect open positions. |
 | **cron-job.org** | Pokes the ladder watcher every ~2 min. Details: runbook, "The watcher". | Ladders stop firing → **healthchecks.io pages you** (~13 min). |
 | **healthchecks.io** | Dead-man's-switch on the ladder-watch pings. | You lose the dead-watcher page; check cron-job.org history manually. |
 | **Supabase** | The shared DB + realtime the cockpit renders from. | Cockpit goes stale; HL-side stops unaffected. |

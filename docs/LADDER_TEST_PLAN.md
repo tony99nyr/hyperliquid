@@ -1,6 +1,6 @@
 # Armed Ladder — UI Validation Test Plan
 
-Interactive: **you execute each step in the UI** at `hyperliquid-rouge.vercel.app` →
+Interactive: **you execute each step in the UI** at `hl.iamrossi.com` (Cloudflare Access sign-in, then the PIN) →
 **Ladders** tab; tell me when done and I **validate** (proofshot + admin API + DB read +
 analysis-log). Firing steps (Section E) were driven locally in paper.
 

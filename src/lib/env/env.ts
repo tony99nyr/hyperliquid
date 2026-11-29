@@ -143,8 +143,9 @@ const envSchema = z.object({
   // edge). DRAFT only — it NEVER arms (the human gate holds); default OFF.
   REVERSION_ALERT_ENABLED: boolFlag('REVERSION_ALERT_ENABLED'),
   // Public base URL of the deployed cockpit — used to build clickable Discord deep-links
-  // (e.g. the reversion-alert 👉 ladders-page link). Defaults to the production alias.
-  COCKPIT_BASE_URL: z.string().url().default('https://hyperliquid-rouge.vercel.app'),
+  // (e.g. the reversion-alert 👉 ladders-page link). Defaults to the cockpit behind
+  // Cloudflare Access. Human links only: no machine caller reads this.
+  COCKPIT_BASE_URL: z.string().url().default('https://hl.iamrossi.com'),
   // Trend-alert: when 'true', the ladder-watch cron auto-DRAFTS a low-qty LIVE trend
   // ladder + pings Discord when the iamrossi 8h system turns bullish+confident on a
   // coin it's holding (the replacement for its retired Base leverage lane). DRAFT only
