@@ -16,6 +16,7 @@ afterAll(() => vi.useRealTimers());
 const verifyCronBearer = vi.fn();
 const getLadderCronSecret = vi.fn();
 const runLadderWatchTick = vi.fn();
+const runTrendFlipGuard = vi.fn();
 
 vi.mock('@/lib/infrastructure/auth/auth', () => ({ verifyCronBearer: (...a: unknown[]) => verifyCronBearer(...a) }));
 vi.mock('@/lib/ladder/ladder-flags', () => ({
@@ -30,6 +31,7 @@ vi.mock('@/lib/ladder/ladder-flags', () => ({
   isEventPrepCronEnabled: () => false,
 }));
 vi.mock('@/lib/ladder/ladder-watch-service', () => ({ runLadderWatchTick: (...a: unknown[]) => runLadderWatchTick(...a) }));
+vi.mock('@/lib/ladder/trend-flip-guard-service', () => ({ runTrendFlipGuard: (...a: unknown[]) => runTrendFlipGuard(...a) }));
 
 import { GET } from '@/app/api/cron/ladder-watch/route';
 import type { NextRequest } from 'next/server';
@@ -41,6 +43,7 @@ beforeEach(() => {
   getLadderCronSecret.mockReturnValue('cron-secret');
   verifyCronBearer.mockReturnValue(true);
   runLadderWatchTick.mockResolvedValue({ autofireOff: false, laddersEvaluated: 1, rungsMet: 0, rungsFired: 0, fires: [] });
+  runTrendFlipGuard.mockResolvedValue({ checked: 0, disarmed: [], stanceUnreadable: false, disarmFailed: [] });
 });
 
 describe('GET /api/cron/ladder-watch', () => {
@@ -55,6 +58,19 @@ describe('GET /api/cron/ladder-watch', () => {
     const res = await GET(req());
     expect(res.status).toBe(200);
     expect(runLadderWatchTick).toHaveBeenCalledWith(expect.objectContaining({ now: expect.any(Number) }));
+  });
+
+  it('keeps a flipped ladder whose disarm failed out of the same tick fire pass', async () => {
+    runTrendFlipGuard.mockResolvedValue({ checked: 2, disarmed: [], stanceUnreadable: false, disarmFailed: [{ ladderId: 'L-dead', error: 'db down' }] });
+    expect((await GET(req())).status).toBe(200);
+    expect(runTrendFlipGuard.mock.invocationCallOrder[0]).toBeLessThan(runLadderWatchTick.mock.invocationCallOrder[0]);
+    expect(runLadderWatchTick).toHaveBeenCalledWith(expect.objectContaining({ skipLadderIds: new Set(['L-dead']) }));
+  });
+
+  it('runs the fire pass with no skips when the flip guard itself throws', async () => {
+    runTrendFlipGuard.mockRejectedValue(new Error('boom'));
+    expect((await GET(req())).status).toBe(200);
+    expect(runLadderWatchTick).toHaveBeenCalledWith(expect.objectContaining({ skipLadderIds: new Set() }));
   });
 
   it('500 (not a thrown 200) when the tick throws', async () => {

@@ -53,14 +53,16 @@ let cache: { snapshot: TrendStanceSnapshot; atMs: number } | null = null;
  * "unconfigured", never throw inside validateEnv() and take unrelated routes (incl.
  * the fire path) down with it. Token bar = the route contract, min 16 characters.
  * A base URL with a query or a fragment is unusable too: the route path cannot go
- * after it.
+ * after it. Plain http is allowed only for a local stance route (localhost or
+ * 127.0.0.1), so the bearer token never crosses a network in plaintext.
  */
 function stanceRouteUrl(baseUrl: string | undefined, token: string | undefined): URL | null {
   if (!baseUrl || !token || token.length < 16) return null;
   try {
     if (/[?#]/.test(baseUrl)) return null;
     const url = new URL(baseUrl);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
     url.pathname = `${url.pathname.replace(/\/$/, '')}/api/trading/stance`;
     return url;
   } catch {

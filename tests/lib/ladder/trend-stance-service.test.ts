@@ -51,7 +51,7 @@ describe('fetchTrendStance', () => {
         'CF-Access-Client-Secret': 'secret',
       });
       clearTrendStanceCache();
-      env.IAMROSSI_STANCE_URL = 'http://www.iamrossi.com';
+      env.IAMROSSI_STANCE_URL = 'https://iamrossi.com';
       await fetchTrendStance(NOW);
       expect(fetchMock.mock.calls[1][1].headers).toEqual({ Authorization: `Bearer ${'x'.repeat(32)}` });
     } finally {
@@ -97,6 +97,25 @@ describe('fetchTrendStance', () => {
       await expect(fetchTrendStance(NOW)).resolves.toBeNull();
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts http only for localhost and 127.0.0.1, so the token never goes out in plaintext', async () => {
+    for (const IAMROSSI_STANCE_URL of ['http://www.iamrossi.com', 'http://iamrossi.example', 'http://localhost.evil.example', 'http://127.0.0.2']) {
+      env.IAMROSSI_STANCE_URL = IAMROSSI_STANCE_URL;
+      expect(isTrendStanceConfigured()).toBe(false);
+      await expect(fetchTrendStance(NOW)).resolves.toBeNull();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (const [base, expected] of [
+      ['http://localhost:3000', 'http://localhost:3000/api/trading/stance'],
+      ['http://127.0.0.1:3000/', 'http://127.0.0.1:3000/api/trading/stance'],
+    ]) {
+      clearTrendStanceCache();
+      env.IAMROSSI_STANCE_URL = base;
+      expect(isTrendStanceConfigured()).toBe(true);
+      await fetchTrendStance(NOW);
+      expect(fetchMock.mock.lastCall?.[0]).toBe(expected);
+    }
   });
 
   it('keeps a path in the base URL', async () => {

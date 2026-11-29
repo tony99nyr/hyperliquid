@@ -43,7 +43,13 @@ export interface LadderWatchSummary {
   fires: Array<{ ladderId: string; rungId: string; result: LadderFireResult }>;
 }
 
-export async function runLadderWatchTick(args: { now: number }): Promise<LadderWatchSummary> {
+/**
+ * One watcher tick. `skipLadderIds` holds ladders that a guard tried and failed to
+ * disarm in this tick (the trend flip guard's `disarmFailed`): their thesis is dead
+ * but they are still armed, so this tick never evaluates them. The expiry and archive
+ * sweep still apply to them (both only reduce risk). The next tick retries the disarm.
+ */
+export async function runLadderWatchTick(args: { now: number; skipLadderIds?: ReadonlySet<string> }): Promise<LadderWatchSummary> {
   const empty: LadderWatchSummary = { autofireOff: true, laddersEvaluated: 0, rungsMet: 0, rungsFired: 0, fires: [] };
   // Kill-switch: do NO work (no candle fetches, no fires) when autofire is off. The fire
   // path re-checks this too — this just avoids the cost when it's disabled.
@@ -70,9 +76,11 @@ export async function runLadderWatchTick(args: { now: number }): Promise<LadderW
     } else if (l.archivedAt) {
       // Archived = discarded by the operator. Never evaluate it; disarm it (the fire path refuses too).
       await disarmLadder(l.id, 'archived').catch(() => {});
-    } else if (window === 'before-window') {
-      // Armed authorization stands; triggers don't evaluate yet. Purely restrictive;
-      // the fire path re-checks the same predicate.
+    } else if (window === 'before-window' || args.skipLadderIds?.has(l.id)) {
+      // before-window: armed authorization stands; triggers don't evaluate yet (the fire
+      // path re-checks the same predicate). skipLadderIds: a guard found the thesis dead
+      // but could not disarm it. Neither fires this tick. A skip stops the exit and stop
+      // move rungs too, as a disarm would; the exchange stop still protects a position.
       continue;
     } else {
       live.push(l);

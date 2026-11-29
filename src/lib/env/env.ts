@@ -106,7 +106,7 @@ const envSchema = z.object({
   // fail-open: an iamrossi outage must never break anything here. ---
   // Deliberately loose (.min or .url would make validateEnv THROW app-wide on a typo'd
   // optional var, taking the ladder watcher down with it): the ≥16-char token contract
-  // and the http(s) URL parse are enforced in trend-stance-service, where a bad value
+  // and the URL parse (https only; http for localhost and 127.0.0.1) are enforced in trend-stance-service, where a bad value
   // degrades to "unconfigured".
   IAMROSSI_STANCE_URL: z.string().optional(),
   IAMROSSI_STANCE_TOKEN: z.string().optional(),

@@ -130,6 +130,24 @@ describe('runLadderWatchTick', () => {
     expect(performLadderRungFire).not.toHaveBeenCalled();
   });
 
+  it('never fires a ladder in skipLadderIds (a failed guard disarm), and still fires the others', async () => {
+    listLadders.mockResolvedValue([{ id: 'L1' }, { id: 'L2' }]);
+    getLadderWithRungs.mockImplementation(async (id: string) => ({ ...ladder([openRung({ ladderId: id, cloid: `${id}:r1` })]), id }));
+    const s = await runLadderWatchTick({ now: 0, skipLadderIds: new Set(['L1']) });
+    expect(getLadderWithRungs).not.toHaveBeenCalledWith('L1');
+    expect(s.laddersEvaluated).toBe(1);
+    expect(performLadderRungFire).toHaveBeenCalledTimes(1);
+    expect(performLadderRungFire).toHaveBeenCalledWith(expect.objectContaining({ ladderId: 'L2' }));
+  });
+
+  it('still expires an overdue ladder in skipLadderIds', async () => {
+    const now = 1_700_000_000_000;
+    listLadders.mockResolvedValue([{ id: 'L1', expiresAt: new Date(now - 60_000).toISOString() }]);
+    await runLadderWatchTick({ now, skipLadderIds: new Set(['L1']) });
+    expect(markLadderExpired).toHaveBeenCalledWith('L1');
+    expect(performLadderRungFire).not.toHaveBeenCalled();
+  });
+
   it('leaves a previously moved exchange stop untouched when the ladder expires', async () => {
     const now = 1_700_000_000_000;
     const restingStop = { coin: 'ETH', oid: 42, triggerPx: 2025 };
