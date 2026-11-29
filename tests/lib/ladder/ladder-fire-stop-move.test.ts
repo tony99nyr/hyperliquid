@@ -34,6 +34,7 @@ const getHlAccountAddress = vi.fn();
 const writeAnalysisLog = vi.fn();
 const isLadderAutofireEnabled = vi.fn();
 const isLadderLiveEnabled = vi.fn();
+const sendDiscord = vi.fn();
 
 vi.mock('@/lib/ladder/ladder-flags', () => ({
   isLadderAutofireEnabled: (...a: unknown[]) => isLadderAutofireEnabled(...a),
@@ -68,9 +69,11 @@ vi.mock('@/lib/cockpit/fill-persistence-service', () => ({ loadPosition: (...a: 
 vi.mock('@/lib/env/mode', () => ({ getTradingMode: (...a: unknown[]) => getTradingMode(...a) }));
 vi.mock('@/lib/auto-exit/auto-exit-config', () => ({ getHlAccountAddress: (...a: unknown[]) => getHlAccountAddress(...a) }));
 vi.mock('@/lib/env/env', () => ({ validateEnv: () => ({ HL_NETWORK: 'mainnet' }) }));
+vi.mock('@/lib/infrastructure/notify/discord-notify', () => ({ sendDiscord: (...a: unknown[]) => sendDiscord(...a) }));
 vi.mock('@/lib/cockpit/analysis-log-service', () => ({ writeAnalysisLog: (...a: unknown[]) => writeAnalysisLog(...a) }));
 
 import { performLadderRungFire } from '@/lib/ladder/ladder-fire-service';
+import { clearStopMoveBlockedAlerts } from '@/lib/ladder/ladder-stop-move-service';
 import { buildPreconditionSnapshot, hashPreconditionSnapshot } from '@/lib/ladder/ladder-risk-business-logic';
 
 const NOW = 1_700_000_000_000;
@@ -110,7 +113,7 @@ beforeEach(() => {
   getActiveSession.mockResolvedValue({ id: 's1' });
   openSession.mockResolvedValue({ id: 's1' });
   fetchAllMids.mockResolvedValue({ ETH: 2000 });
-  fetchClearinghouseState.mockResolvedValue({ positions: [] });
+  fetchClearinghouseState.mockResolvedValue({ positionsListed: true, positions: [] });
   executeIntent.mockResolvedValue({ sz: 0.625, avgPx: 2000 });
   placeBracketOnHl.mockResolvedValue({ pushed: false });
   placeStopOnHl.mockResolvedValue({ pushed: false });
@@ -178,6 +181,57 @@ describe('performLadderRungFire — stop_move (paper path + guards)', () => {
   });
 });
 
+describe('performLadderRungFire — live stop_move checks its reads before the claim', () => {
+  const liveSm = openRung({
+    id: 'r1', action: 'stop_move', side: 'long', triggerKind: 'price_above', triggerPx: 1950,
+    triggerMeta: { moveTo: 1900 }, riskUsd: null, stopFrac: null, leverage: null,
+  });
+  const held = { stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1850, leverage: 3 }] };
+  beforeEach(() => {
+    clearStopMoveBlockedAlerts();
+    sendDiscord.mockResolvedValue(true);
+    getTradingMode.mockReturnValue('live');
+    getHlAccountAddress.mockReturnValue('0xabc');
+    fetchClearinghouseState.mockResolvedValue(held);
+    getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', preconditionHash: null }, [liveSm]));
+  });
+
+  it('an unreadable resting stop skips with no claim spent, the rung still pending, and one page per 30 min', async () => {
+    findOpenStop.mockRejectedValue(new Error('cannot read the ETH stops: HL returned an incomplete order row'));
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW + 120_000 });
+    expect(res.skipped).toMatch(/^cannot-read-stop-move-state \(no claim spent\)/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+    expect(setRungStatus).not.toHaveBeenCalled();
+    expect(placeStopOnHl).not.toHaveBeenCalled();
+    expect(sendDiscord).toHaveBeenCalledTimes(1);
+    expect(sendDiscord.mock.calls[0][0]).toMatch(/STOP MOVE BLOCKED.*ETH/);
+  });
+
+  it('an unreadable position (an error, or a read with no position list) skips with no claim spent', async () => {
+    for (const second of [Promise.reject(new Error('429')), Promise.resolve({ stale: false, positionsListed: false, positions: [] })]) {
+      second.catch(() => {});
+      fetchClearinghouseState.mockResolvedValueOnce(held).mockReturnValueOnce(second);
+      const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+      expect(res.skipped).toMatch(/^cannot-read-stop-move-state \(no claim spent\): (429|cannot read live position: HL returned no position list)/);
+    }
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('moves the stop that it reads after the claim: places the new stop, then cancels the old one', async () => {
+    findOpenStop
+      .mockResolvedValueOnce({ coin: 'ETH', oid: 77, triggerPx: 1800, side: 'A' })
+      .mockResolvedValueOnce({ coin: 'ETH', oid: 78, triggerPx: 1820, side: 'A' });
+    placeStopOnHl.mockResolvedValue({ pushed: true, oid: 88 });
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.fired).toBe(true);
+    expect(findOpenStop.mock.invocationCallOrder[1]).toBeGreaterThan(claimRungFire.mock.invocationCallOrder[0]);
+    expect(placeStopOnHl).toHaveBeenCalledWith('ETH', 1900, 1, 'long');
+    expect(cancelStopOnHl).toHaveBeenCalledWith('ETH', 78);
+    expect(placeStopOnHl.mock.invocationCallOrder[0]).toBeLessThan(cancelStopOnHl.mock.invocationCallOrder[0]);
+  });
+});
+
 describe('performLadderRungFire — exposure gates (EDGE_ROADMAP 3a/3c)', () => {
   beforeEach(() => {
     getTradingMode.mockReturnValue('live');
@@ -202,7 +256,7 @@ describe('performLadderRungFire — exposure gates (EDGE_ROADMAP 3a/3c)', () => 
 
   it('book heat prices a held position at its widest stop, not the first stop row', async () => {
     checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 2500, peakEquityUsd: 2500, dayStartEquityUsd: 2500 }); // ceiling $250, rung worst ≈ $175
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.1, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.1, entryPx: 2000 }] });
     // First row 1990 (heat ≈ $21, passes); the widest leg at 1000 makes ≈ $120 (fails).
     findAllStops.mockResolvedValue({ stops: { ETH: { oid: 1, triggerPx: 1990, sz: 0.05, covers: { A: { coveredSz: 0.1, widestTriggerPx: 1000, isPositionTpsl: false } } } }, unreadableCoins: [] });
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
@@ -212,7 +266,7 @@ describe('performLadderRungFire — exposure gates (EDGE_ROADMAP 3a/3c)', () => 
 
   it('book heat prices the part of a position that no stop covers as unstopped', async () => {
     checkCircuitBreaker.mockResolvedValue({ blockNewEntries: false, reason: 'ok', tripped: false, equityUsd: 2500, peakEquityUsd: 2500, dayStartEquityUsd: 2500 }); // ceiling $250, rung worst ≈ $175
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.2, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.2, entryPx: 2000 }] });
     // A 0.01 stop at 1990 on a 0.2 long: the whole at 1990 is ≈ $42 (passes); the 0.19 unstopped part adds ≈ $114 (fails).
     findAllStops.mockResolvedValue({ stops: { ETH: { oid: 1, triggerPx: 1990, sz: 0.01, covers: { A: { coveredSz: 0.01, widestTriggerPx: 1990, isPositionTpsl: false } } } }, unreadableCoins: [] });
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
@@ -225,7 +279,7 @@ describe('performLadderRungFire — exposure gates (EDGE_ROADMAP 3a/3c)', () => 
     const r = openRung({ id: 'r1', action: 'reduce', reduceFrac: 0.5, riskUsd: null, stopFrac: null, triggerPx: 2000 });
     getTradingMode.mockReturnValue('live'); // LIVE path — the exemption itself is what's tested
     getHlAccountAddress.mockReturnValue('0xabc');
-    fetchClearinghouseState.mockResolvedValue({ positions: [], stale: false }); // flat on HL
+    fetchClearinghouseState.mockResolvedValue({ positionsListed: true, positions: [], stale: false }); // flat on HL
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }, [r]));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('flat'); // reached fireReduce — the gates never ran

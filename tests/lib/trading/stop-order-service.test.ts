@@ -205,6 +205,7 @@ describe('stop reads with an incomplete order row', () => {
     for (const bad of [{ side: '' }, { triggerPx: null }, { triggerPx: 0 }]) {
       h.fetchOpenOrders.mockReset().mockResolvedValue([restingStop, { ...restingStop, oid: 74, ...bad }]);
       await expect(findAllStops()).resolves.toEqual({ stops: {}, unreadableCoins: ['ETH'] });
+      await expect(findOpenStops('ETH')).rejects.toThrow(/cannot read the ETH stops/);
     }
   });
 

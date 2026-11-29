@@ -133,3 +133,26 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
   return { fired: true, skipped: null };
 }
 
+
+const STOP_MOVE_BLOCKED_ALERT_MS = 30 * 60_000;
+const blockedAlertAt = new Map<string, number>();
+
+/** Test hook: forgets the blocked-move pages this instance sent. */
+export function clearStopMoveBlockedAlerts(): void {
+  blockedAlertAt.clear();
+}
+
+/**
+ * Pages the operator when a met live stop_move cannot read its position or resting stop.
+ * The rung stays pending and retries every tick, so without this page a stop that never
+ * moves leaves no trace. One page per rung per 30 min on one instance; a failed send
+ * gives the slot back. Fail-soft: it never throws.
+ */
+export async function alertStopMoveBlocked(ladder: LadderWithRungs, rung: LadderRung, why: string, now: number): Promise<void> {
+  const at = blockedAlertAt.get(rung.id);
+  if (at != null && now - at < STOP_MOVE_BLOCKED_ALERT_MS) return;
+  blockedAlertAt.set(rung.id, now);
+  const msg = `⚠️ **STOP MOVE BLOCKED** ${ladder.title.slice(0, 60)}: rung ${rung.seq} cannot read the ${rung.coin} position or resting stop, so the stop did not move. The rung retries every tick; move the stop by hand if it must move now. (${why.slice(0, 160)})`;
+  const sent = await sendDiscord(msg, 'HL Ladder Watch').catch(() => false);
+  if (!sent) blockedAlertAt.delete(rung.id);
+}

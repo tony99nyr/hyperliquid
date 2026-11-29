@@ -121,10 +121,6 @@ export async function tightenStop(args: { coin: string; triggerPx: number }): Pr
   // A position-attached stop is one leg of a stop and take-profit pair. A standalone
   // replacement would outlive the pair, so the operator moves a bracket in the cockpit.
   if (oldStops.some((o) => o.isPositionTpsl === true)) return { ...base, done: false, skipped: 'position-attached-stop' };
-  // A stop with no readable price cannot be compared, so the move cannot be proven tighter.
-  if (oldStops.some((o) => o.triggerPx == null || !Number.isFinite(o.triggerPx) || o.triggerPx <= 0)) {
-    return { ...base, done: false, skipped: 'bad-resting-stop' };
-  }
   const oldStopPx = tightestStopPx(position.side, oldStops.map((o) => o.triggerPx as number));
   const check = checkTightenStop({ side: position.side, markPx, newPx: args.triggerPx, oldPx: oldStopPx });
   if (!check.ok) return { ...base, done: false, skipped: check.reason, oldStopPx };

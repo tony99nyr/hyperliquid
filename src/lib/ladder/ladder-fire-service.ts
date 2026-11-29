@@ -65,10 +65,10 @@ import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
 import { ladderWindowState, entryGateClosed, ACTS_ON_LIVE_POSITION, WATCH_CANDLE_MS } from './ladder-types';
 import { bookHeatUsd } from './ladder-risk-business-logic';
 import { checkCircuitBreaker } from '@/lib/risk/circuit-breaker-service';
-import { findAllStops } from '@/lib/trading/stop-order-service';
+import { findAllStops, findOpenStop } from '@/lib/trading/stop-order-service';
 import type { CanonicalFill, OrderSide } from '@/types/fill';
 import type { Position } from '@/types/position';
-import { fireStopMove } from './ladder-stop-move-service';
+import { fireStopMove, alertStopMoveBlocked } from './ladder-stop-move-service';
 import { fetchTrendStance } from './trend-stance-service';
 import { isTrendEntryOverrun, isTrendEntryRung, trendEntryPauseReason } from './trend-entry-gate-business-logic';
 
@@ -309,6 +309,25 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
     return skip('cannot-verify-position-before-open');
   }
 
+  // A fill is LIVE only when the ladder is live AND the deployment is live — a PAPER
+  // ladder ALWAYS simulates (forcePaper), even on a live deployment. This is the
+  // ladder-mode-respecting fill the global TRADING_MODE switch alone would not give.
+  const forcePaper = !(ladder.mode === 'live' && getTradingMode() === 'live');
+
+  // 5d) A LIVE stop_move first checks that its position and resting stop are readable.
+  // A failed read (an HL error, or an incomplete order row) skips with no claim spent, so
+  // the next tick retries. fireStopMove reads both again after the claim and acts on that
+  // fresh read; only a failure in the moment after this good read still ends the rung.
+  if (rung.action === 'stop_move' && !forcePaper) {
+    try {
+      await Promise.all([loadEffectivePosition('', coin, false), findOpenStop(coin)]);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      void alertStopMoveBlocked(ladder, rung, why, now); // fail-soft; a slow webhook must not delay the next fire
+      return skip(`cannot-read-stop-move-state (no claim spent): ${why}`);
+    }
+  }
+
   // 6) ATOMIC claim — the double-fire guard. Only the inserter proceeds. TRAIL
   // stop_move rungs claim PER COMPLETED CANDLE (they re-fire as price advances);
   // everything else stays strictly one-shot.
@@ -322,11 +341,6 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
 
   try {
     const session = (await getActiveSession()) ?? (await openSession({ mode: ladder.mode, title: `ladder ${ladder.id.slice(0, 8)}`, leaderAddress: null }));
-    // A fill is LIVE only when the ladder is live AND the deployment is live — a PAPER
-    // ladder ALWAYS simulates (forcePaper), even on a live deployment. This is the
-    // ladder-mode-respecting fill the global TRADING_MODE switch alone would not give.
-    const forcePaper = !(ladder.mode === 'live' && getTradingMode() === 'live');
-
     if (rung.action === 'reduce' || rung.action === 'close') {
       return await fireReduce(ladder, rung, session.id, coin, fireId, forcePaper);
     }
@@ -571,6 +585,8 @@ async function loadEffectivePosition(sessionId: string, coin: string, forcePaper
   if (!address) throw new Error('cannot read live position: no HL account address');
   const ch = await fetchClearinghouseState(address, { uncached: true }); // throws on feed error → caller fails closed
   if (ch.stale || ch.error) throw new Error(`cannot read live position: ${ch.error ?? 'stale clearinghouse feed'}`);
+  // A read without its position list is not a flat account: never end a rung on it.
+  if (ch.positionsListed !== true) throw new Error('cannot read live position: HL returned no position list');
   const hl = ch.positions.find((p) => p.coin.toUpperCase() === coin.toUpperCase());
   if (!hl || !(hl.size > 0)) return null; // read succeeded, genuinely flat
   return { coin: coin.toUpperCase(), side: hl.side, sz: hl.size, avgEntryPx: hl.entryPx ?? 0, realizedPnlUsd: 0, feesPaidUsd: 0 };

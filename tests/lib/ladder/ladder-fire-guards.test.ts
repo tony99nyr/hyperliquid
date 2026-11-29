@@ -112,7 +112,7 @@ beforeEach(() => {
   getActiveSession.mockResolvedValue({ id: 's1' });
   openSession.mockResolvedValue({ id: 's1' });
   fetchAllMids.mockResolvedValue({ ETH: 2000 });
-  fetchClearinghouseState.mockResolvedValue({ positions: [] });
+  fetchClearinghouseState.mockResolvedValue({ positionsListed: true, positions: [] });
   executeIntent.mockResolvedValue({ sz: 0.625, avgPx: 2000 });
   placeBracketOnHl.mockResolvedValue({ pushed: false });
   placeStopOnHl.mockResolvedValue({ pushed: false });

@@ -22,21 +22,22 @@ function isStopOrder(o: HlOpenOrder): boolean {
 }
 
 /**
- * A row that the strict matcher above cannot class: a stop-typed row without its
- * trigger or reduce-only flag, or a row with no order type that has (or may have) both
- * flags. It may be a stop, so its coin's stops are unreadable: never report such a coin
- * as unprotected.
+ * A row that makes its coin's stops unreadable: a row that the strict matcher above
+ * cannot class (a stop-typed row without its trigger or reduce-only flag, or a row with
+ * no order type that has, or may have, both flags), or a stop without a buy/sell side or
+ * a positive trigger. Never report such a coin as unprotected.
  */
 function isUnreadableStopRow(o: HlOpenOrder): boolean {
   const mayBeTriggerReduceOnly = o.flagsMissing === true || (o.isTrigger && o.reduceOnly);
-  return o.orderType.trim() === '' ? mayBeTriggerReduceOnly : o.flagsMissing === true && /stop/i.test(o.orderType);
+  if (o.orderType.trim() === '' ? mayBeTriggerReduceOnly : o.flagsMissing === true && /stop/i.test(o.orderType)) return true;
+  return isStopOrder(o) && ((o.side !== 'A' && o.side !== 'B') || !(o.triggerPx != null && o.triggerPx > 0));
 }
 
 /** Every resting protective stop for `coin`. Reads the live account orders. Throws
  *  when a row for the coin is incomplete (isUnreadableStopRow). */
 export async function findOpenStops(coin: string): Promise<HlOpenOrder[]> {
   const mine = await readCoinOrders(coin);
-  if (mine.some(isUnreadableStopRow)) throw new Error(`cannot read the ${coin.trim().toUpperCase()} stops: HL returned an order row without its trigger or reduce-only flag`);
+  if (mine.some(isUnreadableStopRow)) throw new Error(`cannot read the ${coin.trim().toUpperCase()} stops: HL returned an incomplete order row (a missing trigger or reduce-only flag, side or trigger price)`);
   return mine.filter(isStopOrder);
 }
 
@@ -81,16 +82,14 @@ export interface RestingStop {
  * when no account address (paper has no resting exchange stops). oid, triggerPx and sz
  * come from the first stop row of the coin; `covers` takes in every row, since ladder
  * adds can rest more than one stop.
- * `unreadableCoins` lists each coin with an incomplete row: one without its flags
- * (isUnreadableStopRow), or a stop without a buy/sell side or a positive trigger. Such a
+ * `unreadableCoins` lists each coin with an incomplete row (isUnreadableStopRow). Such a
  * coin has no entry in `stops`, and a caller must not read that as "no stop".
  */
 export async function findAllStops(): Promise<{ stops: Record<string, RestingStop>; unreadableCoins: string[] }> {
   const address = getHlAccountAddress();
   if (!address) return { stops: {}, unreadableCoins: [] };
   const orders = await fetchOpenOrders(address, validateEnv().HL_NETWORK);
-  const incompleteStop = (o: HlOpenOrder) => isStopOrder(o) && ((o.side !== 'A' && o.side !== 'B') || !(o.triggerPx != null && o.triggerPx > 0));
-  const unreadable = new Set(orders.filter((o) => isUnreadableStopRow(o) || incompleteStop(o)).map((o) => o.coin));
+  const unreadable = new Set(orders.filter(isUnreadableStopRow).map((o) => o.coin));
   const stops: Record<string, RestingStop> = {};
   const seen = new Set<string>();
   for (const o of orders) {

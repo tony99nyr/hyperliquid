@@ -171,6 +171,10 @@ A trend-follow ladder (title `<COIN> trend-follow …`) rests on the iamrossi 8h
 - **Entry held**: the first time a met open or add rung is held for a reason (`trend-stance-flipped` or `trend-entry-overrun`), `HL Ladder Guard` posts one `⏸️ Trend entry HELD` line that names the ladder and the reason. The ladder stays armed and retries every tick. Disarm it by hand if the plan is dead. An unreadable stance, or one without the coin, gets no held line: the `⚠️` outage alert covers both. One message names at most 8 rungs; more rungs get more messages.
 - **A fire threw**: the watcher records the throw as a skip, fires the other ladders, and holds the rest of that ladder until the next tick. healthchecks.io gets a `fail` ping, the cron answers `ok: false` with `fireErrors`, and Discord (`HL Ladder Guard`) gets a `Ladder fire THREW` line that names the ladder and the rung. A throw after the claim can follow a real fill: check the ladder in the cockpit and the position on Hyperliquid.
 
+## Stop move blocked
+
+A met live `stop_move` rung that cannot read its position or resting stop (an HL error, or an incomplete order row) does not fire. The rung stays pending and retries every tick, and `HL Ladder Watch` posts `⚠️ STOP MOVE BLOCKED` once per rung per 30 min. The old stop still rests. Move the stop by hand if it must move now.
+
 ## Emergency stop
 `LADDER_AUTOFIRE_ENABLED=false` on Vercel stops all autonomous firing. The full card is
 [OPERATOR_MANUAL.md §5](./OPERATOR_MANUAL.md#5-emergency-card).

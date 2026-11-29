@@ -111,7 +111,7 @@ beforeEach(() => {
   getActiveSession.mockResolvedValue({ id: 's1' });
   openSession.mockResolvedValue({ id: 's1' });
   fetchAllMids.mockResolvedValue({ ETH: 2000 });
-  fetchClearinghouseState.mockResolvedValue({ positions: [] });
+  fetchClearinghouseState.mockResolvedValue({ positionsListed: true, positions: [] });
   executeIntent.mockResolvedValue({ sz: 0.625, avgPx: 2000 });
   placeBracketOnHl.mockResolvedValue({ pushed: false });
   placeStopOnHl.mockResolvedValue({ pushed: false });
@@ -219,7 +219,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', ocoGroupId: 'grp-1' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [] });
     executeIntent.mockRejectedValue(new Error('HL order error: insufficient margin'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res).toMatchObject({ fired: false, skipped: 'open-rejected' });
@@ -233,7 +233,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', ocoGroupId: 'grp-1' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [] });
     executeIntent.mockRejectedValue(new PreSubmitError(message));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('open-rejected');
@@ -253,9 +253,9 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', ocoGroupId: 'grp-1' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [] });
     executeIntent.mockRejectedValue(new PreSubmitError('sign failed'));
-    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positions: [] })
+    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positionsListed: true, positions: [] })
       .mockRejectedValueOnce(new Error('read failed'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('open-rejected');
@@ -267,7 +267,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', ocoGroupId: 'grp-1' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800 }] });
     executeIntent.mockRejectedValue(new Error('HL order error: insufficient margin'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('open-rejected');
@@ -279,7 +279,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', ocoGroupId: 'grp-1' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800 }] });
     executeIntent.mockRejectedValue(new Error('fetch timed out'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.fired).toBe(false);
@@ -292,8 +292,8 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', ocoGroupId: 'grp-1' }));
-    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positions: [] })
-      .mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positionsListed: true, positions: [] })
+      .mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     executeIntent.mockRejectedValueOnce(new Error('persist failed')).mockResolvedValue({ sz: 0.625, hlOrderId: '102' });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('fault-flattened');
@@ -346,7 +346,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'BTC', side: 'long', size: 0.1, entryPx: 90000 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'BTC', side: 'long', size: 0.1, entryPx: 90000 }] });
     findAllStops.mockResolvedValue({ stops: {}, unreadableCoins: ['BTC'] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('cannot-verify-heat: unreadable stop row for BTC');
@@ -376,7 +376,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.4, entryPx: 2000, unrealizedPnl: '0' }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.4, entryPx: 2000, unrealizedPnl: '0' }] });
     for (const response of [{ pushed: false, oid: 501 }, { pushed: true, oid: null }]) {
       vi.clearAllMocks();
       executeIntent.mockResolvedValueOnce({ sz: 0.4, avgPx: 2000, partial: true, hlOrderId: '101' })
@@ -393,7 +393,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }, [openRung({ targetPx: 2200 })]));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     placeBracketOnHl.mockResolvedValue({ pushed: false, stopOid: 501, tpOid: 502 });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res).toMatchObject({ fired: false, flattened: true });
@@ -406,7 +406,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }, [openRung({ targetPx: 2200 })]));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     placeBracketOnHl.mockResolvedValue({ pushed: false, stopOid: 501, tpOid: 502 });
     cancelStopOnHl.mockRejectedValueOnce(new Error('cancel failed')).mockResolvedValueOnce({ pushed: true });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
@@ -419,7 +419,7 @@ describe('performLadderRungFire — execution', () => {
     getTradingMode.mockReturnValue('live');
     getHlAccountAddress.mockReturnValue('0xabc');
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }, [openRung({ targetPx: 2200 })]));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     placeBracketOnHl.mockResolvedValue({ pushed: false, stopOid: 501, tpOid: 502 });
     executeIntent.mockResolvedValueOnce({ sz: 0.625, avgPx: 2000 }).mockResolvedValueOnce({ sz: 0, avgPx: 0 });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
@@ -433,8 +433,8 @@ describe('performLadderRungFire — execution', () => {
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
     executeIntent.mockResolvedValue({ sz: 0.4, avgPx: 2000, partial: true, hlOrderId: '101' });
     placeStopOnHl.mockRejectedValue(new Error('stop rejected'));
-    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positions: [] })
-      .mockResolvedValueOnce({ stale: true, positions: [] });
+    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positionsListed: true, positions: [] })
+      .mockResolvedValueOnce({ stale: true, positionsListed: true, positions: [] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res).toMatchObject({ fired: false, flattened: false, skipped: 'fault-flatten-failed' });
     expect(executeIntent).toHaveBeenCalledTimes(1);
@@ -448,8 +448,8 @@ describe('performLadderRungFire — execution', () => {
     getHlAccountAddress.mockReturnValue('0xabc'); // live → loadEffectivePosition reads HL
     placeStopOnHl.mockRejectedValue(new Error('HL stop rejected'));
     // loadEffectivePosition reads the LIVE HL position for a live ladder.
-    fetchClearinghouseState.mockResolvedValueOnce({ positions: [] })
-      .mockResolvedValue({ positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValueOnce({ positionsListed: true, positions: [] })
+      .mockResolvedValue({ positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.flattened).toBe(true);
     expect(res.fired).toBe(false);
@@ -464,8 +464,8 @@ describe('performLadderRungFire — execution', () => {
     // The live order FILLED on HL, but persistFill threw → executeIntent throws on the open.
     getHlAccountAddress.mockReturnValue('0xabc'); // live → loadEffectivePosition reads HL
     executeIntent.mockRejectedValueOnce(new Error('Supabase persistFill failed')).mockResolvedValue({ sz: 0.625, avgPx: 2000 });
-    fetchClearinghouseState.mockResolvedValueOnce({ positions: [] })
-      .mockResolvedValue({ positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValueOnce({ positionsListed: true, positions: [] })
+      .mockResolvedValue({ positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.flattened).toBe(true); // the (possible) exposure was flattened, not left unstopped
     expect(executeIntent).toHaveBeenCalledTimes(2); // the throwing open, then the flatten close
@@ -477,7 +477,7 @@ describe('performLadderRungFire — execution', () => {
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
     getHlAccountAddress.mockReturnValue('0xabc'); // live → loadEffectivePosition reads HL
     executeIntent.mockRejectedValue(new Error('exchange/db error')); // both the open AND the flatten close fail
-    fetchClearinghouseState.mockResolvedValue({ positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
+    fetchClearinghouseState.mockResolvedValue({ positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 0.625, entryPx: 2000 }] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.flattened).toBe(false);
     expect(markFireOutcome).toHaveBeenCalledWith('f1', 'failed', expect.stringContaining('UNSTOPPED'));
@@ -494,7 +494,7 @@ describe('performLadderRungFire — execution', () => {
       ladder({ mode: 'live', preconditionHash: hashPreconditionSnapshot(buildPreconditionSnapshot([addRung], liveState)) }, [addRung]),
     );
     // used by both the precondition re-derive AND the add profit-guard; profit 500 >> add risk ~170.
-    fetchClearinghouseState.mockResolvedValue({ positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800, leverage: 5, unrealizedPnl: 500 }] });
+    fetchClearinghouseState.mockResolvedValue({ positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800, leverage: 5, unrealizedPnl: 500 }] });
     loadPosition.mockResolvedValue({ coin: 'ETH', side: 'long', sz: 1, avgEntryPx: 1800, realizedPnlUsd: 0, feesPaidUsd: 0 });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.fired).toBe(true);
@@ -508,7 +508,7 @@ describe('performLadderRungFire — execution', () => {
     const add = openRung({ action: 'add' });
     const liveState = [{ coin: 'ETH', side: 'long' as const, leverage: 5 }];
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', preconditionHash: hashPreconditionSnapshot(buildPreconditionSnapshot([add], liveState)) }, [add]));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800, leverage: 5, unrealizedPnl: 500 }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, entryPx: 1800, leverage: 5, unrealizedPnl: 500 }] });
     loadPosition.mockResolvedValue({ coin: 'ETH', side: 'long', sz: 1, avgEntryPx: 1800 });
     executeIntent.mockRejectedValue(new Error('HL order error: insufficient margin'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
@@ -522,9 +522,9 @@ describe('performLadderRungFire — execution', () => {
     const add = openRung({ action: 'add' });
     const liveState = [{ coin: 'ETH', side: 'long' as const, leverage: 5 }];
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', preconditionHash: hashPreconditionSnapshot(buildPreconditionSnapshot([add], liveState)) }, [add]));
-    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 1, leverage: 5 }] })
-      .mockResolvedValueOnce({ stale: false, positions: [] })
-      .mockResolvedValueOnce({ stale: true, positions: [] });
+    fetchClearinghouseState.mockResolvedValueOnce({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, leverage: 5 }] })
+      .mockResolvedValueOnce({ stale: false, positionsListed: true, positions: [] })
+      .mockResolvedValueOnce({ stale: true, positionsListed: true, positions: [] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toContain('cannot-verify-add');
     expect(claimRungFire).not.toHaveBeenCalled();
@@ -537,7 +537,7 @@ describe('performLadderRungFire — execution', () => {
     const add = openRung({ action: 'add' });
     const liveState = [{ coin: 'ETH', side: 'long' as const, leverage: 5 }];
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', preconditionHash: hashPreconditionSnapshot(buildPreconditionSnapshot([add], liveState)) }, [add]));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [{ coin: 'ETH', side: 'long', size: 1, leverage: 5, unrealizedPnl: 0, unrealizedPnlValid: false }] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'ETH', side: 'long', size: 1, leverage: 5, unrealizedPnl: 0, unrealizedPnlValid: false }] });
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toBe('cannot-verify-add: invalid uPnL');
     expect(claimRungFire).not.toHaveBeenCalled();
@@ -550,7 +550,7 @@ describe('performLadderRungFire — execution', () => {
     const opener = openRung();
     const add = openRung({ id: 'r2', seq: 2, action: 'add', cloid: 'L1:r2' });
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }, [opener, add]));
-    fetchClearinghouseState.mockResolvedValue({ stale: false, positions: [
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [
       { coin: 'ETH', side: 'short', size: 0.2, entryPx: 4000, leverage: 5, unrealizedPnl: '400' },
     ] });
     loadPosition.mockResolvedValue({ coin: 'ETH', side: 'long', sz: 1, avgEntryPx: 1800 });

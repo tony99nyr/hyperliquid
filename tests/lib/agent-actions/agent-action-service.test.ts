@@ -147,11 +147,9 @@ describe('tightenStop', () => {
     expect(cancelStopOnHl).not.toHaveBeenCalled();
   });
 
-  it('refuses when the resting stops are unreadable or carry no price', async () => {
+  it('refuses when the resting stops are unreadable (findOpenStops throws on a stop with no price)', async () => {
     findOpenStops.mockRejectedValue(new Error('429'));
     expect(await tightenStop({ coin: 'HYPE', triggerPx: 66.5 })).toMatchObject({ done: false, skipped: 'cannot-read-resting-stop' });
-    findOpenStops.mockResolvedValue([{ oid: 11, triggerPx: null }]);
-    expect(await tightenStop({ coin: 'HYPE', triggerPx: 66.5 })).toMatchObject({ done: false, skipped: 'bad-resting-stop' });
     expect(placeStopOnHl).not.toHaveBeenCalled();
   });
 
