@@ -92,6 +92,17 @@ const BOOK_HEAT_MAX_FRAC = (() => {
   return Number.isFinite(f) && f > 0 && f <= 1 ? f : 0.10;
 })();
 
+/** One uncached LIVE account read for the fire path. THROWS on a stale or errored feed,
+ *  and on a read with no position list: HL can answer with a margin summary and no
+ *  assetPositions, and that is not a flat account. Every fire-path read must use this,
+ *  so no guard ever reads an unreadable account as "no positions". */
+async function readLiveAccount(address: string): Promise<{ positions: HlPosition[] }> {
+  const ch = await fetchClearinghouseState(address, { uncached: true });
+  if (ch.stale || ch.error) throw new Error(`clearinghouse unreadable: ${ch.error ?? 'stale feed'}`);
+  if (ch.positionsListed !== true) throw new Error('clearinghouse unreadable: HL returned no position list');
+  return ch;
+}
+
 /**
  * Live position state for the coins a rung depends on. FAIL-CLOSED: for a LIVE ladder
  * that depends on a position, an unreadable account (no address / stale feed) THROWS
@@ -104,8 +115,7 @@ async function liveStateForLadder(ladder: LadderWithRungs): Promise<LivePosition
   if (ladder.mode !== 'live' || !dependsOnLive) return [];
   const address = getHlAccountAddress();
   if (!address) throw new Error('cannot verify precondition: no HL account address for a live position-dependent ladder');
-  const ch = await fetchClearinghouseState(address, { uncached: true });
-  if (ch.stale) throw new Error('cannot verify precondition: live clearinghouse feed is stale');
+  const ch = await readLiveAccount(address);
   return ch.positions.map((p) => ({ coin: p.coin, side: p.side, leverage: p.leverage }));
 }
 
@@ -230,8 +240,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
     try {
       const address = getHlAccountAddress();
       if (!address) return skip('cannot-verify-heat: no account address');
-      const ch = await fetchClearinghouseState(address, { uncached: true });
-      if (ch.stale || ch.error) return skip('cannot-verify-heat: clearinghouse unreadable');
+      const ch = await readLiveAccount(address); // a throw skips cannot-verify-heat below
       preClaimPositionSize = ch.positions.find((p) => p.coin.toUpperCase() === coin)?.size ?? 0;
       // An unstopped position weighs LESS heat than a wide stop, so an unreadable stop
       // read could let an entry through: refuse to judge the heat instead.
@@ -268,8 +277,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       try {
         const address = getHlAccountAddress();
         if (!address) return skip('cannot-verify-add: no account address');
-        const ch = await fetchClearinghouseState(address, { uncached: true });
-        if (ch.stale || ch.error) return skip('cannot-verify-add: clearinghouse unreadable');
+        const ch = await readLiveAccount(address); // a throw skips cannot-verify-add below
         liveAddPosition = ch.positions.find((p) => p.coin.toUpperCase() === coin) ?? null;
         if (liveAddPosition?.unrealizedPnlValid === false) return skip('cannot-verify-add: invalid uPnL');
         preClaimPositionSize = liveAddPosition?.size ?? 0;
@@ -575,7 +583,7 @@ async function flattenAfterFault(ladder: LadderWithRungs, rung: LadderRung, sess
 
 /** The position to size a close against: the LIVE HL position when not paper, else the
  *  paper ledger. Returns null only when the read SUCCEEDS and the coin is genuinely flat.
- *  THROWS when a LIVE position can't be read (no address / feed error) — callers MUST
+ *  THROWS when a LIVE position can't be read (readLiveAccount) — callers MUST
  *  fail-closed: the ledger could miss a just-placed-but-unpersisted live fill, so treating
  *  an unreadable live account as "flat" would let a flatten mark 'flattened' over a real
  *  naked position (the CRIT-B hole). */
@@ -583,10 +591,7 @@ async function loadEffectivePosition(sessionId: string, coin: string, forcePaper
   if (forcePaper) return loadPosition(sessionId, coin);
   const address = getHlAccountAddress();
   if (!address) throw new Error('cannot read live position: no HL account address');
-  const ch = await fetchClearinghouseState(address, { uncached: true }); // throws on feed error → caller fails closed
-  if (ch.stale || ch.error) throw new Error(`cannot read live position: ${ch.error ?? 'stale clearinghouse feed'}`);
-  // A read without its position list is not a flat account: never end a rung on it.
-  if (ch.positionsListed !== true) throw new Error('cannot read live position: HL returned no position list');
+  const ch = await readLiveAccount(address); // throws on an unreadable account → caller fails closed
   const hl = ch.positions.find((p) => p.coin.toUpperCase() === coin.toUpperCase());
   if (!hl || !(hl.size > 0)) return null; // read succeeded, genuinely flat
   return { coin: coin.toUpperCase(), side: hl.side, sz: hl.size, avgEntryPx: hl.entryPx ?? 0, realizedPnlUsd: 0, feesPaidUsd: 0 };

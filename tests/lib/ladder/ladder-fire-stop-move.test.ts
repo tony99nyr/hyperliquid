@@ -213,8 +213,17 @@ describe('performLadderRungFire — live stop_move checks its reads before the c
       second.catch(() => {});
       fetchClearinghouseState.mockResolvedValueOnce(held).mockReturnValueOnce(second);
       const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
-      expect(res.skipped).toMatch(/^cannot-read-stop-move-state \(no claim spent\): (429|cannot read live position: HL returned no position list)/);
+      expect(res.skipped).toMatch(/^cannot-read-stop-move-state \(no claim spent\): (429|clearinghouse unreadable: HL returned no position list)/);
     }
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('a precondition read with no position list skips and never disarms for drift', async () => {
+    getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live', preconditionHash: hashPreconditionSnapshot(buildPreconditionSnapshot([liveSm], [{ coin: 'ETH', side: 'long', leverage: 3 }])) }, [liveSm]));
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: false, positions: [] });
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.skipped).toBe('cannot-verify-precondition');
+    expect(disarmLadder).not.toHaveBeenCalled();
     expect(claimRungFire).not.toHaveBeenCalled();
   });
 
@@ -272,6 +281,14 @@ describe('performLadderRungFire — exposure gates (EDGE_ROADMAP 3a/3c)', () => 
     getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
     expect(res.skipped).toMatch(/book-heat-exceeded/);
+  });
+
+  it('a heat read with no position list skips instead of pricing an empty book', async () => {
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: false, positions: [] });
+    getLadderWithRungs.mockResolvedValue(ladder({ mode: 'live' }));
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.skipped).toMatch(/^cannot-verify-heat: clearinghouse unreadable: HL returned no position list/);
+    expect(claimRungFire).not.toHaveBeenCalled();
   });
 
   it('risk-reducing rungs are NEVER gated (a LIVE reduce passes a tripped breaker)', async () => {

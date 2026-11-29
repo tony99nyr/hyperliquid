@@ -116,6 +116,8 @@ export async function computeLiveEquityBreakdown(
   ]);
   if (spot == null) throw new Error('live equity: spot balance unreadable');
   if (ch.stale || ch.error) throw new Error(`live equity: clearinghouse unreadable (${ch.error ?? 'stale'})`);
+  // A read with no position list would drop every uPnL and overstate equity.
+  if (ch.positionsListed !== true) throw new Error('live equity: clearinghouse unreadable (no position list)');
   const upnl = ch.positions.reduce((sum, position) => {
     const value = position.unrealizedPnl;
     if (position.unrealizedPnlValid === false || !Number.isFinite(value)) throw new Error(`live equity: invalid unrealised P&L for ${position.coin}`);
