@@ -43,6 +43,13 @@ export const ECONOMIC_EVENTS: EconEvent[] = [
     prepLeadMinutes: 30,
   },
   {
+    name: 'CPI (Jan data)',
+    atIso: '2027-02-11T13:30:00Z',
+    note: 'BLS CPI 08:30 ET / 13:30 UTC (EST; verified BLS schedule 2026-11-30). Binary macro, straddle it.',
+    straddleCoin: 'BTC',
+    prepLeadMinutes: 30,
+  },
+  {
     name: 'FOMC (Dec)',
     atIso: '2026-12-09T19:00:00Z',
     note:
@@ -70,7 +77,7 @@ export const ECONOMIC_EVENTS: EconEvent[] = [
   // Jan-data date verified against the BLS 2027 schedule 2026-11-02; it carries the annual benchmark revision.
   { name: 'NFP (Jan data)', atIso: '2027-02-05T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'NFP (Feb data)', atIso: '2027-03-05T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
-  // PCE dates from bea.gov/news/schedule (2026 checked 2026-10-24; 2027 Feb-Dec published, checked 2026-11-02).
+  // PCE dates from bea.gov/news/schedule (2026 checked 2026-10-24; 2027 checked 2026-11-02 and 2026-11-30).
   { name: 'PCE (Oct data)', atIso: '2026-11-25T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'PCE (Nov data)', atIso: '2026-12-23T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET (verified BEA schedule 2026-11-23). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'PCE (Dec data)', atIso: '2027-01-28T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET (verified BEA 2027 schedule 2026-11-30). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },

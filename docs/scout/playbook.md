@@ -737,22 +737,34 @@ the implementation with expectancy or amend the registered rule.
   after the 0.7 haircut, below the +0.25R bar. No position is open.
 - **Week's resolutions (3, all htf-trend, all closed by the model, none by the
   daemon):** BTC short fc0aa4e2 +$3.19 and ETH short 31f13754 +$1.51, both
-  closed Nov 24 inside the 24h window before the PCE print. That close follows
-  the standing 24h-to-print rule. HYPE short 49d467b1 −$3.66, closed Nov 27
+  closed Nov 24 inside the 24h window before the PCE print. The model followed
+  the event instruction of the scout prompt ("within 24h of a print, PREFER
+  closing directional positions"). That instruction is not part of the frozen
+  htf-trend rule, which names two exits only (the lane line of the same prompt
+  says "NO early exits"); see the open conflict below.
+  HYPE short 49d467b1 −$3.66, closed Nov 27
   09:40Z: **a rule fault.** The model called the 66.98 stop "not an htf-trend
   stop" and applied the retired rubric-crossing exit. The 66.98 stop is the
   directive stop measured from the fill, and the 10-day channel near 70.0 is
   the separate trailing exit. Neither had triggered. The row stays in the
   ledger as a real trade. Reminder of the frozen rule, not a new rule: an
-  htf-trend position closes only on the 10-day channel daily close, the stop,
-  or the 24h-to-print rule. Rubric badge, health score and distance to the
-  stop are not exits for this lane.
+  htf-trend position exits on the 10-day channel daily close or the stop
+  (PREREGISTRATION_htf-trend.md). Rubric badge, health score and distance to
+  the stop are not exits for this lane.
+- **Open conflict (operator decision):** the frozen htf-trend rule has two
+  exits and no early exit. The scout prompt also prefers a close within 24h of
+  any calendar print, awareness-only prints included, and the retros of Nov 2
+  and Nov 9 called such closes the rule "working". At least 6 of the 23 closes
+  are pre-print closes (two each before FOMC Oct 28, CPI Nov 10 and PCE Nov
+  25). Until the operator decides, the record stands as it is and
+  this entry changes no rule.
 - **Event cost on this lane:** PCE is awareness-only and still takes part in
-  the blackout and the 24h close rule. This week it closed two winning shorts
-  early and delayed the HYPE entry by 42h (8 opens refused Nov 25 01:51Z to
-  17:16Z, filled 17:51Z). The model's reasoning said that PCE was not a
+  the blackout and the prompt's 24h close preference. This week it closed two winning shorts
+  early and delayed the HYPE entry by about 18h after the signal bar closed at
+  Nov 25 00:00Z (8 opens refused 01:51Z to 17:16Z, filled 17:51Z). The model's reasoning said that PCE was not a
   blackout while the executor refused it: the snapshot wording misleads the
-  model. The rule is frozen; the wording fix is a follow-up.
+  model. The blackout is code (scout-execution-guard.ts); the wording fix is a
+  follow-up.
 - **Shadow replay:** htf-trend 43 episodes, 14 matched, 29 missed (67%), beside
   a ledger n of 23. No new miss this week: the one new episode (HYPE short,
   Nov 24 bar) matched, late because of the blackout. compression-straddle
@@ -778,7 +790,8 @@ the implementation with expectancy or amend the registered rule.
 - **Open pre-registration counts (4b):** htf-trend paper 23/20, +3, CONTINUE
   (cluster test fails). event-straddle entry-deadline: 0, starts with the FOMC
   of Dec 9. Entry overshoot: no new event leg. Cross-venue funding-veto
-  capture: NAS-only; 84 at Nov 24 15:55Z, 101 expected by Nov 30 07:55Z, less
+  capture: NAS-only; 84 at Nov 24 15:55Z (88 expected then; the 4 missing
+  captures are not explained yet), 101 expected by Nov 30 07:55Z, less
   one if the Nov 26 outage covered the 07:55Z capture; the operator's
   nas-doctor run confirms it. Runaway-entries shadow test: count not read
   (`pnpm runaway:shadow-entries` does not load the local env; follow-up).
@@ -789,7 +802,7 @@ the implementation with expectancy or amend the registered rule.
   14:42Z (8.7h). Both home hosts stopped inside the same half hour, so the
   cause is probably a home network or power fault, not the HTPC alone. The
   stale alert worked: the scout-cycle row carries a page stamp of 13:50Z, which
-  fits a first page at 07:50Z and the 6h re-page. The NAS recovered before
+  fits a first page at 07:40Z or 07:50Z and the 6h re-page. The NAS recovered before
   12:50Z. No htf-trend episode fell inside the gap.
 - **Steward counterfactuals:** 22 scorable, helped 5 / hurt 11, net −$17.74 if
   followed. Unchanged.
@@ -803,7 +816,8 @@ the implementation with expectancy or amend the registered rule.
 - **Calendar:** pruned retail sales Nov 17 and NVIDIA Nov 17. Added FOMC (Jan)
   Jan 27 2027 19:00Z as a straddle class, marked date unconfirmed (the Fed page
   lists Jan 26-27 as tentative until the Dec 8-9 meeting), and PCE (Dec data)
-  Jan 28 2027 13:30Z (BEA 2027 schedule). Verified on the official pages: FOMC
+  Jan 28 2027 13:30Z (BEA 2027 schedule), and CPI (Jan data) Feb 11 2027
+  13:30Z (BLS), a straddle class. Verified on the official pages: FOMC
   Dec 8-9, CPI Dec 10 / Jan 13 / Feb 11 / Mar 10, NFP Dec 4 / Jan 8 / Feb 5 /
   Mar 5, PPI Dec 15 / Jan 14 / Feb 12 / Mar 12, PCE Dec 23 / Feb 25. PCE Nov 25
   prunes next retro.
