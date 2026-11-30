@@ -112,6 +112,34 @@ export function laneMechanicalExit(
   }
 }
 
+/** A model close of an htf-trend position is allowed this long before a calendar print
+ *  (operator decision 2026-11-30: the pre-print close is part of the lane as tested). */
+export const HTF_PRE_PRINT_CLOSE_HOURS = 24;
+
+/**
+ * Why the executor refuses a MODEL close, or null when the close may run. Only htf-trend
+ * is guarded: its exits are the stored stop, the 10d-channel daily close and the close
+ * within 24h before a print. The daemon runs the first two; this check lets the model
+ * run them too (daemon down) and refuses every other reason. On 2026-11-27 the model
+ * closed a HYPE short on a rubric badge and a misread stop (hypothesis 49d467b1).
+ * Missing data never proves an exit, so a missing mark or scan refuses that leg only.
+ */
+export function modelCloseRefusal(
+  pos: EnforceablePosition,
+  markPx: number | null,
+  htf: HtfTrendRead | null,
+  msToNextPrint: number | null,
+  now: number,
+): string | null {
+  if (pos.lane !== 'htf-trend') return null;
+  if (decideEnforcedExit(pos, markPx, { htf }, now)) return null;
+  if (msToNextPrint != null && msToNextPrint > 0 && msToNextPrint <= HTF_PRE_PRINT_CLOSE_HOURS * 3_600_000) return null;
+  const stop = pos.stopPx != null ? `the stored stop ${pos.stopPx} is not hit${markPx == null ? ' (no mark)' : ` at mark ${markPx}`}` : 'the position has no stored stop';
+  const channel = htf ? 'the 10d-channel daily close-through is not hit' : 'the daily scan is unavailable';
+  const print = msToNextPrint != null && msToNextPrint > 0 ? `the next print is ${(msToNextPrint / 3_600_000).toFixed(0)}h out (> ${HTF_PRE_PRINT_CLOSE_HOURS}h)` : 'no print is within the calendar horizon';
+  return `htf-trend close refused: ${stop}; ${channel}; ${print}. The lane has no other exit. Hold the position.`;
+}
+
 /** Full decision for one position: the stop first (cheapest, most urgent), then the
  *  lane's mechanical exit. Null = hold (or insufficient data — which must HOLD). */
 export function decideEnforcedExit(

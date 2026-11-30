@@ -50,6 +50,7 @@ import { setAdvisoryStop, setAdvisoryTarget, writeScoutHeartbeat } from '@/lib/s
 import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
 import type { OrderSide } from '@/types/fill';
+import { assertModelCloseAllowed, ScoutModelCloseRefusedError } from '@/lib/scout/htf-model-close-guard-service';
 import { assertHtfEntryAuthority, HTF_DETERMINISTIC_RULE_VERSION } from '@/lib/scout/htf-deterministic-entry-service';
 
 const SCOUT_TITLE = 'scout';
@@ -396,7 +397,7 @@ async function resolveScoutPaperSessionForCoin(coin: string): Promise<string> {
   return holding[0];
 }
 
-async function runExit(args: Record<string, string | boolean>): Promise<void> {
+async function runExit(args: Record<string, string | boolean>, fromModel: boolean): Promise<void> {
   const coin = requireString(args, 'coin').toUpperCase();
   // Session: use the explicit --session when given, else resolve the (single) active
   // PAPER session holding an open position for this coin. The headless model has the
@@ -421,6 +422,10 @@ async function runExit(args: Record<string, string | boolean>): Promise<void> {
     line(`No open ${coin} position in session ${sessionId}.`);
     return;
   }
+
+  // A MODEL close of an htf-trend position runs only on a frozen exit of the lane (p18).
+  // The daemon and the operator CLI are not model closes and skip the check.
+  if (fromModel) await assertModelCloseAllowed(sessionId, coin, Date.now());
 
   const intent = buildMarketReduceOnlyClose(position, {
     clientIntentId: randomUUID(),
@@ -747,7 +752,17 @@ _(advisory only — nothing was executed; the counterfactual resolver will score
 
   const isExit = args['exit'] === true || args['exit'] === 'true';
   if (isExit) {
-    await runExit(args);
+    try {
+      await runExit(args, fromJson);
+    } catch (error) {
+      if (!(error instanceof ScoutModelCloseRefusedError)) throw error;
+      // A refused close is a HANDLED decision: the consumer is alive, so the cycle is
+      // healthy and the exit code stays 0 (a non-zero code would page as a dead scout).
+      header('⛔ model close REFUSED (position held)');
+      line(error.message);
+      await markCycleHealthy('close-refused');
+      return;
+    }
   } else {
     await runEntry(args);
   }

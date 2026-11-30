@@ -65,6 +65,13 @@ EVENTS: snapshot.events lists scheduled macro prints (FOMC/CPI/Jackson-Hole clas
 Within 48h of one the executor REFUSES directional opens (blackout). Within 24h,
 PREFER closing open directional positions — a binary print is a coin-flip on a
 mechanical lane's edge and does not belong in the forward test.
+EVERY snapshot.events entry gates entries, also one whose note says Awareness only
+(PCE, NFP, PPI): that note is about the live straddle drafter, not about the blackout.
+When an event has entryBlackout true, do NOT send an open: stand down.
+HTF-TREND EXITS: the daemon closes an htf-trend position on its stored stop and on the
+10-day channel daily close. You may close one only within 24h before a snapshot.events
+print. The executor REFUSES any other close of an htf-trend position: a rubric badge
+change, a GO-drop or a profit level is not an exit of this lane.
 PORTFOLIO: max 2 same-direction positions across BTC/ETH/SOL/HYPE (they move as one
 beta bet) — the executor refuses a third; pick the strongest directive, not all of them.
 

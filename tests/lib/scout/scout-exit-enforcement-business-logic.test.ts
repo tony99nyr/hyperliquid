@@ -3,6 +3,8 @@ import {
   stopHit,
   laneMechanicalExit,
   decideEnforcedExit,
+  modelCloseRefusal,
+  HTF_PRE_PRINT_CLOSE_HOURS,
   LEADER_FOLLOW_TIME_STOP_HOURS,
   type EnforceablePosition,
 } from '@/lib/scout/scout-exit-enforcement-business-logic';
@@ -114,5 +116,39 @@ describe('decideEnforcedExit — stop first, then the lane rule', () => {
 
   it('a null mark skips the stop check but still allows the lane exit', () => {
     expect(decideEnforcedExit(pos(), null, { htf: htfRead({ latestClose: 1999 }) }, NOW)?.reason).toBe('htf-channel-exit');
+  });
+});
+
+describe('modelCloseRefusal — a model close of htf-trend needs a frozen exit', () => {
+  const holdRead = htfRead({ latestClose: 2100 });
+
+  it('never guards another lane', () => {
+    expect(modelCloseRefusal(pos({ lane: 'breakdown-short' }), 2200, null, null, NOW)).toBeNull();
+    expect(modelCloseRefusal(pos({ lane: null }), 2200, null, null, NOW)).toBeNull();
+  });
+
+  it('refuses when no exit applies (the 2026-11-27 HYPE close on a rubric badge)', () => {
+    const refusal = modelCloseRefusal(pos(), 2200, holdRead, 30 * H, NOW);
+    expect(refusal).toMatch(/htf-trend close refused/);
+    expect(refusal).toMatch(/stored stop 2132 is not hit at mark 2200/);
+    expect(refusal).toMatch(/30h out/);
+  });
+
+  it('allows the stored stop and the 10d-channel close', () => {
+    expect(modelCloseRefusal(pos(), 2130, holdRead, null, NOW)).toBeNull();
+    expect(modelCloseRefusal(pos(), 2200, htfRead({ latestClose: 1999 }), null, NOW)).toBeNull();
+  });
+
+  it('allows a close within 24h before a print, not after it and not earlier', () => {
+    expect(modelCloseRefusal(pos(), 2200, holdRead, HTF_PRE_PRINT_CLOSE_HOURS * H, NOW)).toBeNull();
+    expect(modelCloseRefusal(pos(), 2200, holdRead, 1, NOW)).toBeNull();
+    expect(modelCloseRefusal(pos(), 2200, holdRead, HTF_PRE_PRINT_CLOSE_HOURS * H + 1, NOW)).not.toBeNull();
+    expect(modelCloseRefusal(pos(), 2200, holdRead, -H, NOW)).not.toBeNull();
+  });
+
+  it('missing data proves no exit: no mark and no scan refuse', () => {
+    const refusal = modelCloseRefusal(pos(), null, null, null, NOW);
+    expect(refusal).toMatch(/no mark/);
+    expect(refusal).toMatch(/daily scan is unavailable/);
   });
 });

@@ -35,20 +35,20 @@ import { type HtfTrendCoinRead } from '@/lib/scout/htf-trend-scan-service';
 import { type CompressionCoinRead } from '@/lib/scout/compression-scan-service';
 import { upcomingEvents, calendarExhausted } from '@/lib/skills/event-calendar-business-logic';
 import { volNormalizedRiskUsd } from '@/lib/scout/scout-sizing-business-logic';
-import { isLaneKilled } from '@/lib/scout/scout-execution-guard';
+import { isLaneKilled, EVENT_ENTRY_BLACKOUT_HOURS } from '@/lib/scout/scout-execution-guard';
 
 /** The FROZEN per-lane rules — ONE source of truth for the text section AND the
  *  headless JSON snapshot (08-20: the json snapshot missing these + the lane scans
  *  is why the consumer stood down through four explicit breakout directives). */
 const LANE_RULES: readonly string[] = [
-  "htf-trend: enter ONLY on the htfTrend breakout directive (completed DAILY close through the 20d channel); ONE entry per coin per 24h (mechanically enforced — a stop-out is NOT re-entered while the directive persists); exit ONLY on the 10d-channel daily close-through or the stop (DAEMON-ENFORCED — the producer auto-closes on the frozen rule). NO fixed target, NO early exits. Risk = the directive's suggestedRiskUsd.",
+  "htf-trend: enter ONLY on the htfTrend breakout directive (completed DAILY close through the 20d channel); ONE entry per coin per 24h (mechanically enforced — a stop-out is NOT re-entered while the directive persists); exits: the 10d-channel daily close-through and the stop (both DAEMON-ENFORCED — the producer auto-closes on the frozen rule), and a close within 24h BEFORE a snapshot.events print (the lane as tested; operator decision 2026-11-30). The executor REFUSES any other model close of an htf-trend position: a rubric badge change, a GO-drop or a profit level is NOT an exit, and the stop is the stored stop of the position. NO fixed target. Risk = the directive's suggestedRiskUsd.",
   "compression-straddle: KILLED 2026-10-26 (kill bar fired). NEVER enter. The scan below is context only; an open position still exits on the 4h close back through BBmid or the stop (DAEMON-ENFORCED).",
   "leader-follow: KILLED 2026-09-03 at its frozen bar (n=15 closed post-registration, net −$18.54; whale-conviction −0.12R at n=10) — can NEVER be opened.",
   "breakdown-short / reclaim-long: enter ONLY on a rubric GO directive; stop 2.5%; exit when the side drops out of GO.",
   'vault / carry: passive benchmarks — no active management.',
   "A breakout directive with no open position on the coin is the DEFAULT action — standing down through one requires a concrete disqualifier (breaker halted, degraded feed, cooldown, already positioned, event blackout, portfolio cap). Killed lanes (directional, reversion, trend-follow, leader-follow, compression-straddle) can NEVER be opened.",
   `PORTFOLIO CAP (mechanical): max 2 same-direction directional positions across the correlated majors (BTC/ETH/SOL/HYPE move as ONE beta bet) — the executor refuses a third.`,
-  `EVENT BLACKOUT (mechanical): no new directional entries within 48h BEFORE or 4h AFTER a snapshot.events print — the executor refuses them. Within 24h of a print, PREFER closing directional positions (a binary print is a coin-flip on a mechanical lane's edge; the forward test should not contain it).`,
+  `EVENT BLACKOUT (mechanical): no new directional entries within 48h BEFORE or 4h AFTER a snapshot.events print — the executor refuses them. EVERY snapshot.events entry gates entries, also one whose note says "Awareness only" (PCE, NFP, PPI): that note is about the live straddle drafter, not about this blackout. An event with entryBlackout=true means do NOT send an open. Within 24h of a print, PREFER closing directional positions (a binary print is a coin-flip on a mechanical lane's edge; the forward test should not contain it).`,
   `SIZING (mechanical + policy): use the directive's suggestedRiskUsd (vol-normalized, registered 08-24 — high-vol coins get proportionally fewer dollars so every position carries a comparable vol footprint). riskUsd is clamped to $15 at the executor; a stop tighter than 1% is refused. Expectancy is measured in R — oversizing only ends the test early.`,
 ];
 
@@ -352,6 +352,10 @@ run(async () => {
         name: e.name,
         at: new Date(e.atMs).toISOString(),
         hoursOut: Math.round((e.msOut / 3_600_000) * 10) / 10,
+        // TRUE = the executor refuses a directional open now. It holds for every listed
+        // event: on 2026-11-25 the model sent 8 opens into the PCE blackout because the
+        // note says "Awareness only".
+        entryBlackout: e.msOut <= EVENT_ENTRY_BLACKOUT_HOURS * 3_600_000,
         note: e.note ?? null,
       })),
       // TRUE = the hand-curated calendar has NO future entries — the event blackout is
