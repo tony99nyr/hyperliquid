@@ -793,7 +793,9 @@ the implementation with expectancy or amend the registered rule.
   capture: NAS-only; 84 at Nov 24 15:55Z (88 expected then; the 4 missing
   captures are not explained yet), 101 expected by Nov 30 07:55Z, less
   one if the Nov 26 outage covered the 07:55Z capture; the operator's
-  nas-doctor run confirms it. Runaway-entries shadow test: count not read
+  nas-doctor run of Nov 30 13:20Z shows 100 captures, last Nov 30 07:55Z:
+  the count moves at the right rate, with one slot lost since Nov 24.
+  Runaway-entries shadow test: count not read
   (`pnpm runaway:shadow-entries` does not load the local env; follow-up).
   Capital-rule: Dec 7 is the first December retro. htf-trend-live: DRAFTED,
   not in effect.
