@@ -790,11 +790,13 @@ the implementation with expectancy or amend the registered rule.
 - **Open pre-registration counts (4b):** htf-trend paper 23/20, +3, CONTINUE
   (cluster test fails). event-straddle entry-deadline: 0, starts with the FOMC
   of Dec 9. Entry overshoot: no new event leg. Cross-venue funding-veto
-  capture: NAS-only; 84 at Nov 24 15:55Z (88 expected then; the 4 missing
-  captures are not explained yet), 101 expected by Nov 30 07:55Z, less
+  capture: NAS-only; 84 at Nov 24 15:55Z (88 expected then), 101 expected by Nov 30 07:55Z, less
   one if the Nov 26 outage covered the 07:55Z capture; the operator's
   nas-doctor run of Nov 30 13:20Z shows 100 captures, last Nov 30 07:55Z:
-  the count moves at the right rate, with one slot lost since Nov 24.
+  the count moves at the right rate. The gap list names the lost slots: Nov
+  20 15:55Z, Nov 21 15:55Z, Nov 22 07:55Z and Nov 23 07:55Z (the 4 that were
+  unexplained, all before the move to the NAS), and Nov 26 07:55Z (the
+  outage). No slot is lost since.
   Runaway-entries shadow test: count not read
   (`pnpm runaway:shadow-entries` does not load the local env; follow-up).
   Capital-rule: Dec 7 is the first December retro. htf-trend-live: DRAFTED,
