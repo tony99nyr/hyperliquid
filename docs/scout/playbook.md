@@ -756,8 +756,7 @@ the implementation with expectancy or amend the registered rule.
   any calendar print, awareness-only prints included, and the retros of Nov 2
   and Nov 9 called such closes the rule "working". At least 6 of the 23 closes
   are pre-print closes (two each before FOMC Oct 28, CPI Nov 10 and PCE Nov
-  25). Until the operator decides, the record stands as it is and
-  this entry changes no rule.
+  25). The operator decided the same day: see the next entry.
 - **Event cost on this lane:** PCE is awareness-only and still takes part in
   the blackout and the prompt's 24h close preference. This week it closed two winning shorts
   early and delayed the HYPE entry by about 18h after the signal bar closed at
@@ -829,3 +828,20 @@ the implementation with expectancy or amend the registered rule.
   operator in the Lanes tab.
 - **No rule changes and no lever verdict moved.** DESK_PROFITABILITY gains no
   entry this week.
+
+### 2026-11-30 operator decision (htf-trend pre-print closes)
+
+- **Decision:** the pre-print close stays for htf-trend. Within 24h of a
+  calendar print the scout may close an htf-trend position, as it has done
+  since the lane started (at least 6 of the 23 closes). This is the lane as
+  tested, not a rule change, so the lane's clock does not reset.
+- **What it means for the record:** the lane's result is the result of the
+  Donchian rule with pre-print closes. A graduation read must say so. A lane
+  without the pre-print close is a different strategy and needs a new
+  pre-registration.
+- **Exits for htf-trend, complete list:** the 10-day channel daily close, the
+  stop, and a close within 24h of a calendar print. Rubric badge, health
+  score and distance to the stop are not exits.
+- **Follow-up (code, not done here):** the lane line of the scout prompt says
+  "NO early exits" and the event line says "PREFER closing". Make the two
+  lines agree with this decision.
