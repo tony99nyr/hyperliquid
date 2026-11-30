@@ -47,7 +47,7 @@ beforeEach(() => {
   listLaddersWithRungs.mockImplementation(async (status: string) => status === 'expired' ? [ladder] : []);
   getHlAccountAddress.mockReturnValue('0xabc');
   getActiveSession.mockResolvedValue({ id: 'session-1' });
-  fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positions: [{ coin: 'BTC', side: 'short', size: 0.2 }] });
+  fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positionsListed: true, positions: [{ coin: 'BTC', side: 'short', size: 0.2 }] });
   findAllStops.mockResolvedValue({ stops: { BTC: { oid: 99, triggerPx: 102, sz: 0.2, covers: {} } }, unreadableCoins: [] });
   sendDiscord.mockResolvedValue(undefined);
   writeAnalysisLog.mockResolvedValue(undefined);
@@ -92,6 +92,13 @@ describe('runExpiryAlerts residual', () => {
     await runExpiryAlerts();
     expect(sendDiscord.mock.calls[0][0]).toMatch(/Could not verify residual position/);
     expect(findAllStops).not.toHaveBeenCalled();
+  });
+
+  it('pages as unreadable when HL returns no position list', async () => {
+    fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positionsListed: false, positions: [] });
+    const summary = await runExpiryAlerts();
+    expect(summary.alerted).toEqual([ladder.id]);
+    expect(sendDiscord.mock.calls[0][0]).toMatch(/Could not verify residual position/);
   });
 
   it('alerts for a ladder that was archived before it was armed', async () => {
@@ -142,7 +149,7 @@ describe('runExpiryAlerts residual', () => {
   });
 
   it('stamps a settled ladder that is flat on a good read (a later position is not its own)', async () => {
-    fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positions: [] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positionsListed: true, positions: [] });
     listLaddersWithRungs.mockImplementation(async (status: string) => status === 'expired' ? [{ ...ladder, disarmedAt: settledAt() }] : []);
     const summary = await runExpiryAlerts();
     expect(summary.alerted).toEqual([]);
@@ -150,7 +157,7 @@ describe('runExpiryAlerts residual', () => {
   });
 
   it('does not claim an alert when the position is flat', async () => {
-    fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positions: [] });
+    fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positionsListed: true, positions: [] });
     const summary = await runExpiryAlerts();
     expect(summary.alerted).toEqual([]);
     expect(sendDiscord).not.toHaveBeenCalled();

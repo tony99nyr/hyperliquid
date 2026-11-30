@@ -93,7 +93,8 @@ export async function runExpiryAlerts(now = Date.now()): Promise<ExpiryAlertSumm
   if (address) {
     try {
       const state = await fetchClearinghouseState(address, { uncached: true });
-      if (!state.stale && !state.error) {
+      // A read with no position list is not a flat account: page as unreadable.
+      if (!state.stale && !state.error && state.positionsListed === true) {
         const stops = await findAllStops().then((r) => r.stops).catch(() => null);
         read = { kind: 'readable', positions: state.positions, stops };
       }

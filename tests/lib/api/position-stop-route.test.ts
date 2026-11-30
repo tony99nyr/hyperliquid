@@ -14,6 +14,7 @@ const getActiveSession = vi.fn();
 const loadPosition = vi.fn();
 const fetchAllMids = vi.fn();
 const findOpenStop = vi.fn();
+const findStopToCancel = vi.fn();
 const placeStopOnHl = vi.fn();
 const cancelStopOnHl = vi.fn();
 const writeAnalysisLog = vi.fn();
@@ -27,6 +28,7 @@ vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchAllMids: (..
 vi.mock('@/lib/env/env', () => ({ validateEnv: () => ({ HL_NETWORK: 'mainnet' }) }));
 vi.mock('@/lib/trading/stop-order-service', () => ({
   findOpenStop: (...a: unknown[]) => findOpenStop(...a),
+  findStopToCancel: (...a: unknown[]) => findStopToCancel(...a),
   placeStopOnHl: (...a: unknown[]) => placeStopOnHl(...a),
   cancelStopOnHl: (...a: unknown[]) => cancelStopOnHl(...a),
 }));
@@ -52,6 +54,7 @@ beforeEach(() => {
   loadPosition.mockResolvedValue({ coin: 'SOL', side: 'long', sz: 2, avgEntryPx: 100 });
   fetchAllMids.mockResolvedValue({ SOL: 100 }); // mark 100; a long stop must be < 100
   findOpenStop.mockResolvedValue(null);
+  findStopToCancel.mockResolvedValue({ stop: null, remaining: 0 });
   placeStopOnHl.mockResolvedValue({ pushed: true, oid: 42 });
   cancelStopOnHl.mockResolvedValue({ pushed: true });
   writeAnalysisLog.mockResolvedValue(undefined);
@@ -92,10 +95,12 @@ describe('position-stop route', () => {
     expect(placeStopOnHl).not.toHaveBeenCalled();
   });
 
-  it('cancel: cancels the resting stop', async () => {
-    findOpenStop.mockResolvedValue({ oid: 42, triggerPx: 90, sz: 2 });
+  it('cancel: cancels the resting stop, also when the stop rows are incomplete', async () => {
+    findOpenStop.mockRejectedValue(new Error('cannot read the SOL stops'));
+    findStopToCancel.mockResolvedValue({ stop: { oid: 42, triggerPx: null, sz: 2 }, remaining: 1 });
     const res = await POST(postReq({ action: 'cancel', coin: 'SOL' }));
     expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ oid: 42, remaining: 1 });
     expect(cancelStopOnHl).toHaveBeenCalledWith('SOL', 42);
   });
 

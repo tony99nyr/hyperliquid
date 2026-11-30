@@ -3,7 +3,8 @@
  *
  *   GET  ?coin=SOL          → the current resting stop (or null).
  *   POST { action:'place', coin, triggerPx }  → place a reduce-only stop-market.
- *   POST { action:'cancel', coin }            → cancel the resting stop.
+ *   POST { action:'cancel', coin }            → cancel the resting stop, also on a
+ *                                               coin whose stop rows are incomplete.
  *
  * A stop is REDUCE-ONLY (it can only CLOSE) — the safest order type — so this gets
  * auth + same-origin + rate-limit but no LIVE typed-phrase (it can't increase risk).
@@ -19,7 +20,7 @@ import { getActiveSession } from '@/lib/cockpit/session-service';
 import { loadPosition } from '@/lib/cockpit/fill-persistence-service';
 import { fetchAllMids } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { validateEnv } from '@/lib/env/env';
-import { findOpenStop, placeStopOnHl, cancelStopOnHl } from '@/lib/trading/stop-order-service';
+import { findOpenStop, findStopToCancel, placeStopOnHl, cancelStopOnHl } from '@/lib/trading/stop-order-service';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { extractErrorMessage } from '@/lib/infrastructure/logging/logger';
 
@@ -77,11 +78,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // ----- CANCEL -----
   if (action === 'cancel') {
     try {
-      const stop = await findOpenStop(coin);
+      const { stop, remaining } = await findStopToCancel(coin);
       if (!stop) return NextResponse.json({ ok: false, error: `No resting ${coin} stop to cancel` }, { status: 409 });
       const res = await cancelStopOnHl(coin, stop.oid);
-      await writeAnalysisLog({ sessionId: session.id, source: 'position-stop', severity: 'info', message: `CANCEL STOP: ${coin} oid ${stop.oid} (${res.pushed ? 'pushed' : 'paper'}).` }).catch(() => {});
-      return NextResponse.json({ ok: true, action, pushed: res.pushed });
+      await writeAnalysisLog({ sessionId: session.id, source: 'position-stop', severity: 'info', message: `CANCEL STOP: ${coin} oid ${stop.oid} ${stop.orderType || '(no order type)'} (${res.pushed ? 'pushed' : 'paper'}), ${remaining} other stop or trigger rows rest.` }).catch(() => {});
+      return NextResponse.json({ ok: true, action, pushed: res.pushed, oid: stop.oid, remaining });
     } catch (err) {
       return NextResponse.json({ ok: false, error: `Cancel failed: ${extractErrorMessage(err)}` }, { status: 502 });
     }

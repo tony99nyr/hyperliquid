@@ -12,7 +12,7 @@ import 'server-only';
 import { getTradingMode } from '@/lib/env/mode';
 import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
 import { validateEnv } from '@/lib/env/env';
-import { fetchOpenOrders, fetchPerpMeta, type HlOpenOrder } from '@/lib/hyperliquid/hyperliquid-info-service';
+import { fetchClearinghouseState, fetchOpenOrders, fetchPerpMeta, type HlOpenOrder } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { submitStopOrder, submitBracket, submitCancel } from '@/lib/hyperliquid/hyperliquid-exchange-service';
 import { formatHlPrice, formatHlSize } from '@/lib/hyperliquid/hyperliquid-order-business-logic';
 
@@ -51,6 +51,32 @@ async function readCoinOrders(coin: string): Promise<HlOpenOrder[]> {
 
 export async function findOpenStop(coin: string): Promise<HlOpenOrder | null> {
   return (await findOpenStops(coin))[0] ?? null;
+}
+
+/**
+ * The stop that an operator cancel acts on, and the count of the other stop or trigger
+ * rows of the coin. Unlike findOpenStops, an incomplete row does not throw when the
+ * cancel can still pick the stop. A complete stop comes first. Else the cancel takes an
+ * incomplete stop-typed row on the order side that closes the live HL position: on the
+ * other side it can be a ladder add trigger. Throws when no live position side tells
+ * them apart, or when only a row with no order type rests.
+ */
+export async function findStopToCancel(coin: string): Promise<{ stop: HlOpenOrder | null; remaining: number }> {
+  const c = coin.trim().toUpperCase();
+  const rows = (await readCoinOrders(c)).filter((o) => isStopOrder(o) || isUnreadableStopRow(o));
+  const remaining = new Set(rows.map((o) => o.oid)).size - 1;
+  const complete = rows.find((o) => isStopOrder(o) && !isUnreadableStopRow(o));
+  if (complete) return { stop: complete, remaining };
+  if (rows.length === 0) return { stop: null, remaining: 0 };
+  // fetchClearinghouseState reads mainnet only, so another network has no position side.
+  const address = validateEnv().HL_NETWORK === 'mainnet' ? getHlAccountAddress() : null;
+  const account = address ? await fetchClearinghouseState(address, { uncached: true }) : null;
+  const position = account && !account.stale && !account.error && account.positionsListed === true
+    ? account.positions.find((p) => p.coin.toUpperCase() === c && p.size > 0) : undefined;
+  // Only a stop-typed row: a row with no order type can be a take-profit.
+  const stop = position ? rows.find((o) => /stop/i.test(o.orderType) && o.side === (position.side === 'long' ? 'A' : 'B')) : undefined;
+  if (!stop) throw new Error(`cannot read the ${c} stops: HL returned an incomplete order row, and no live position side tells a stop from an add trigger`);
+  return { stop, remaining };
 }
 
 /** The resting stops of one coin on one order side, taken together. */

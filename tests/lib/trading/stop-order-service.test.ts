@@ -4,14 +4,15 @@ const h = vi.hoisted(() => ({
   submitBracket: vi.fn(),
   fetchOpenOrders: vi.fn(),
   fetchPerpMeta: vi.fn(),
+  fetchClearinghouseState: vi.fn(),
 }));
 vi.mock('@/lib/env/mode', () => ({ getTradingMode: () => 'live' }));
 vi.mock('@/lib/auto-exit/auto-exit-config', () => ({ getHlAccountAddress: () => '0x1111111111111111111111111111111111111111' }));
 vi.mock('@/lib/env/env', () => ({ validateEnv: () => ({ HL_NETWORK: 'mainnet' }) }));
-vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchOpenOrders: h.fetchOpenOrders, fetchPerpMeta: h.fetchPerpMeta }));
+vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchOpenOrders: h.fetchOpenOrders, fetchPerpMeta: h.fetchPerpMeta, fetchClearinghouseState: h.fetchClearinghouseState }));
 vi.mock('@/lib/hyperliquid/hyperliquid-exchange-service', () => ({ submitBracket: h.submitBracket }));
 
-import { findAllStops, findOpenStops, findOpenTp, findTakeProfitTypedOrders, placeBracketOnHl } from '@/lib/trading/stop-order-service';
+import { findAllStops, findOpenStops, findOpenTp, findStopToCancel, findTakeProfitTypedOrders, placeBracketOnHl } from '@/lib/trading/stop-order-service';
 
 const restingStop = {
   coin: 'ETH', oid: 73, side: 'A', sz: 1.5, triggerPx: 1900,
@@ -213,6 +214,43 @@ describe('stop reads with an incomplete order row', () => {
     h.fetchOpenOrders.mockReset().mockResolvedValue([{ ...restingStop, orderType: '' }]);
     await expect(findAllStops()).resolves.toEqual({ stops: {}, unreadableCoins: ['ETH'] });
     await expect(findOpenStops('ETH')).rejects.toThrow(/cannot read the ETH stops/);
+  });
+
+  describe('findStopToCancel', () => {
+    const complete = { ...restingStop, coin: 'BTC', oid: 91 };
+    const addTrigger = { ...incomplete, oid: 95, side: 'B' }; // a long add buys
+    const account = (positions: unknown[], positionsListed = true) =>
+      h.fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positionsListed, positions });
+    const long = { coin: 'BTC', side: 'long', size: 0.2 };
+
+    it('takes a complete stop first, also beside an incomplete row', async () => {
+      h.fetchOpenOrders.mockReset().mockResolvedValue([incomplete, complete]);
+      expect(await findStopToCancel('btc')).toMatchObject({ stop: { oid: 91 }, remaining: 1 });
+      expect(h.fetchClearinghouseState).not.toHaveBeenCalled();
+    });
+
+    it('takes an incomplete row only on the side that closes the live position', async () => {
+      account([long]);
+      h.fetchOpenOrders.mockReset().mockResolvedValue([addTrigger, incomplete]);
+      expect(await findStopToCancel('BTC')).toMatchObject({ stop: { oid: 90 }, remaining: 1 });
+      for (const unclear of [{ ...incomplete, side: '' }, { ...restingStop, coin: 'BTC', oid: 92, orderType: '' }]) {
+        h.fetchOpenOrders.mockReset().mockResolvedValue([addTrigger, unclear]);
+        await expect(findStopToCancel('BTC')).rejects.toThrow(/cannot read the BTC stops/);
+      }
+    });
+
+    it('throws instead of guessing when no live position side is readable', async () => {
+      h.fetchOpenOrders.mockReset().mockResolvedValue([incomplete]);
+      for (const positions of [[], [long]]) {
+        account(positions, positions.length === 0);
+        await expect(findStopToCancel('BTC')).rejects.toThrow(/no live position side/);
+      }
+    });
+
+    it('reports no stop when the coin has no stop rows', async () => {
+      h.fetchOpenOrders.mockReset().mockResolvedValue([{ ...incomplete, orderType: 'Limit' }]);
+      await expect(findStopToCancel('BTC')).resolves.toEqual({ stop: null, remaining: 0 });
+    });
   });
 
   it('ignores an incomplete row whose type rules out a stop', async () => {
