@@ -59,23 +59,27 @@ export async function findOpenStop(coin: string): Promise<HlOpenOrder | null> {
  * cancel can still pick the stop. A complete stop comes first. Else the cancel takes an
  * incomplete stop-typed row on the order side that closes the live HL position: on the
  * other side it can be a ladder add trigger. Throws when no live position side tells
- * them apart, or when only a row with no order type rests.
+ * them apart, or when only a row with no order type rests. With `incompleteOnly` (the
+ * cockpit cannot read the stops and the operator clears the unreadable row), a complete
+ * stop is never chosen: it can be the one valid stop.
  */
-export async function findStopToCancel(coin: string): Promise<{ stop: HlOpenOrder | null; remaining: number }> {
+export async function findStopToCancel(coin: string, opts: { incompleteOnly?: boolean } = {}): Promise<{ stop: HlOpenOrder | null; remaining: number }> {
   const c = coin.trim().toUpperCase();
   const rows = (await readCoinOrders(c)).filter((o) => isStopOrder(o) || isUnreadableStopRow(o));
   const remaining = new Set(rows.map((o) => o.oid)).size - 1;
   const complete = rows.find((o) => isStopOrder(o) && !isUnreadableStopRow(o));
-  if (complete) return { stop: complete, remaining };
-  if (rows.length === 0) return { stop: null, remaining: 0 };
+  if (complete && !opts.incompleteOnly) return { stop: complete, remaining };
+  if (!rows.some(isUnreadableStopRow)) return { stop: null, remaining: 0 };
   // fetchClearinghouseState reads mainnet only, so another network has no position side.
   const address = validateEnv().HL_NETWORK === 'mainnet' ? getHlAccountAddress() : null;
   const account = address ? await fetchClearinghouseState(address, { uncached: true }) : null;
   const position = account && !account.stale && !account.error && account.positionsListed === true
     ? account.positions.find((p) => p.coin.toUpperCase() === c && p.size > 0) : undefined;
   // Only a stop-typed row: a row with no order type can be a take-profit.
-  const stop = position ? rows.find((o) => /stop/i.test(o.orderType) && o.side === (position.side === 'long' ? 'A' : 'B')) : undefined;
-  if (!stop) throw new Error(`cannot read the ${c} stops: HL returned an incomplete order row, and no live position side tells a stop from an add trigger`);
+  const stop = position ? rows.find((o) => isUnreadableStopRow(o) && /stop/i.test(o.orderType) && o.side === (position.side === 'long' ? 'A' : 'B')) : undefined;
+  if (!stop) throw new Error(position
+    ? `cannot read the ${c} stops: no incomplete stop row rests on the side that closes the ${position.side}`
+    : `cannot read the ${c} stops: HL returned an incomplete order row, and no live position side tells a stop from an add trigger`);
   return { stop, remaining };
 }
 

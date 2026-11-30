@@ -137,6 +137,11 @@ describe('open-positions-helpers', () => {
       expect(stopStatus(null, 1616, 'live').state).toBe('unprotected');
       expect(stopStatus({ triggerPx: null }, 1616, 'live').state).toBe('unprotected');
     });
+    it('UNKNOWN in live when the stops are unreadable, never unprotected or protected', () => {
+      expect(stopStatus(undefined, 1616, 'live', true).state).toBe('unknown');
+      expect(stopStatus({ triggerPx: 1672 }, 1616, 'live', true).state).toBe('unknown'); // a cached stop can be gone
+      expect(stopStatus(undefined, 1616, 'paper', true).state).toBe('na');
+    });
     it('N/A in paper when no stop rests (paper has no exchange stops — not a warning)', () => {
       expect(stopStatus(null, 1616, 'paper').state).toBe('na');
       expect(stopStatus(undefined, 1616, 'paper').state).toBe('na');

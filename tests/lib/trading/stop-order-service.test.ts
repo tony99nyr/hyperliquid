@@ -247,6 +247,14 @@ describe('stop reads with an incomplete order row', () => {
       }
     });
 
+    it('with incompleteOnly never cancels a complete stop', async () => {
+      account([long]);
+      h.fetchOpenOrders.mockReset().mockResolvedValue([complete, incomplete]);
+      expect(await findStopToCancel('BTC', { incompleteOnly: true })).toMatchObject({ stop: { oid: 90 }, remaining: 1 });
+      h.fetchOpenOrders.mockReset().mockResolvedValue([complete]);
+      expect(await findStopToCancel('BTC', { incompleteOnly: true })).toMatchObject({ stop: null });
+    });
+
     it('reports no stop when the coin has no stop rows', async () => {
       h.fetchOpenOrders.mockReset().mockResolvedValue([{ ...incomplete, orderType: 'Limit' }]);
       await expect(findStopToCancel('BTC')).resolves.toEqual({ stop: null, remaining: 0 });

@@ -31,19 +31,28 @@ export function usePolledEndpoint<T>(
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    // Polls can overlap (interval + visibility + resume). Apply a response only when it is
+    // newer than the last one applied, so an old success never clears a newer failure.
+    let started = 0;
+    let applied = 0;
     const load = async () => {
       // Hidden OR idle (no user input for the activity window) ⇒ skip the fetch — an
       // unattended tab must not bill Vercel all night. Input resumes instantly below.
       if (!isPageActive()) return;
+      const seq = ++started;
+      const current = () => active && seq > applied;
       try {
         const res = await fetch(url, { credentials: 'same-origin' });
         const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string } & Record<string, unknown>;
-        if (!active) return;
+        if (!current()) return;
+        applied = seq;
         const picked = json.ok ? pick(json) : undefined;
         if (picked !== undefined) { setData(picked); setError(null); }
         else setError(json.error ?? `failed (${res.status})`);
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : String(e));
+        if (!current()) return;
+        applied = seq;
+        setError(e instanceof Error ? e.message : String(e));
       } finally {
         if (active) setLoaded(true);
       }

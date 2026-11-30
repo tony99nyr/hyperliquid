@@ -110,8 +110,9 @@ export function positionHealth(input: PositionHealthInput): PositionHealth {
 }
 
 /** Protection state of a position: a resting exchange stop, none (live = exposed),
- *  or N/A (paper has no resting HL stops). */
-export type StopProtection = 'protected' | 'unprotected' | 'na';
+ *  unknown (live, the stop read failed or HL returned an incomplete row), or N/A (paper
+ *  has no resting HL stops). */
+export type StopProtection = 'protected' | 'unprotected' | 'unknown' | 'na';
 
 export interface StopStatus {
   state: StopProtection;
@@ -125,18 +126,23 @@ export interface StopStatus {
  * Classify a position's protection from its resting stop + live mark. A resting stop
  * with a trigger price → 'protected'. No stop → 'unprotected' in LIVE (real exposure
  * worth flagging) but 'na' in PAPER (the paper book has no resting exchange stops, so
- * "no stop" there is not a warning). PURE.
+ * "no stop" there is not a warning). A live position whose stops are unreadable is
+ * 'unknown', never 'unprotected' or 'protected'. PURE.
  */
 export function stopStatus(
   stop: { triggerPx: number | null } | null | undefined,
   markPx: number | null | undefined,
   mode: 'paper' | 'live',
+  unreadable = false,
 ): StopStatus {
+  // Unreadable comes first: after a failed read, a cached stop can be gone.
+  if (mode === 'live' && unreadable) return { state: 'unknown', triggerPx: null, distPct: null };
   if (stop && stop.triggerPx != null && stop.triggerPx > 0) {
     const distPct = markPx != null && markPx > 0 ? (Math.abs(markPx - stop.triggerPx) / markPx) * 100 : null;
     return { state: 'protected', triggerPx: stop.triggerPx, distPct };
   }
-  return { state: mode === 'live' ? 'unprotected' : 'na', triggerPx: null, distPct: null };
+  if (mode !== 'live') return { state: 'na', triggerPx: null, distPct: null };
+  return { state: 'unprotected', triggerPx: null, distPct: null };
 }
 
 /** Unrealized PnL percent off entry notional (sign = direction). PURE. */

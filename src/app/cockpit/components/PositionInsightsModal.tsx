@@ -170,13 +170,17 @@ export default function PositionInsightsModal({
   // Status of the resting-stop lookup: until it loads we must NOT offer "Place stop"
   // (we can't know one isn't already resting on HL — a real-money inconsistency).
   const [stopState, setStopState] = useState<'loading' | 'loaded' | 'error'>('loading');
+  // Latest read wins: a slow retry must not overwrite the read after a cancel.
+  const stopReadSeq = useRef(0);
   const refetchStop = useCallback(async () => {
+    const seq = ++stopReadSeq.current;
     try {
       const res = await fetch(`/api/cockpit/position-stop?coin=${encodeURIComponent(pos.coin)}`, { credentials: 'same-origin' });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; stop?: { oid: number; triggerPx: number | null; sz: number } | null };
+      if (seq !== stopReadSeq.current) return;
       if (json.ok) { setStop(json.stop ?? null); setStopState('loaded'); }
       else setStopState('error');
-    } catch { setStopState('error'); }
+    } catch { if (seq === stopReadSeq.current) setStopState('error'); }
   }, [pos.coin]);
   useEffect(() => {
     let active = true;
@@ -200,14 +204,22 @@ export default function PositionInsightsModal({
       else { setStopMsg({ ok: true, text: json.pushed ? `Stop placed @ ${fmtPx(triggerPx)}.` : `Stop recorded (paper).` }); await refetchStop(); }
     } catch { setStopMsg({ ok: false, text: 'Network error — retry.' }); } finally { setStopBusy(false); }
   }
-  async function cancelStop(): Promise<void> {
+  // `incompleteOnly`: the stops are unverified, so the server cancels only an unreadable
+  // stop row, never a complete stop (it can be the one valid stop).
+  async function cancelStop(incompleteOnly: boolean): Promise<void> {
     if (stopBusy) return;
     setStopBusy(true); setStopMsg(null);
     try {
-      const res = await fetch('/api/cockpit/position-stop', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ action: 'cancel', coin: pos.coin }) });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      const res = await fetch('/api/cockpit/position-stop', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ action: 'cancel', coin: pos.coin, incompleteOnly }) });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; oid?: number; remaining?: number };
       if (!res.ok || json.ok === false) setStopMsg({ ok: false, text: json.error ?? `Failed (${res.status})` });
-      else { setStopMsg({ ok: true, text: 'Stop canceled.' }); setStop(null); }
+      else {
+        // Read again: another stop or trigger row of the coin can still rest.
+        const more = json.remaining ?? 0;
+        const what = json.oid != null ? `Stop order ${json.oid} canceled.` : 'Stop canceled.';
+        setStopMsg({ ok: true, text: more > 0 ? `${what} ${more} more stop or trigger ${more === 1 ? 'order rests' : 'orders rest'} on HL.` : what });
+        await refetchStop();
+      }
     } catch { setStopMsg({ ok: false, text: 'Network error — retry.' }); } finally { setStopBusy(false); }
   }
 
@@ -386,17 +398,23 @@ export default function PositionInsightsModal({
             wick-resistant) or type any level off the chart. Server re-validates side +
             distance; a wider stop survives short-term swings instead of force-closing. */}
         <div className={css({ display: 'flex', flexDirection: 'column', gap: '7px', bg: 'github.bg', border: '1px solid token(colors.github.borderSubtle)', borderRadius: '8px', padding: '11px 13px' })}>
-          <span className={css({ fontFamily: 'label', fontSize: '9px', color: 'github.textMuted', textTransform: 'uppercase', letterSpacing: '0.06em' })}>Protective stop {stop ? '· resting' : '· not placed'}</span>
+          <span className={css({ fontFamily: 'label', fontSize: '9px', color: 'github.textMuted', textTransform: 'uppercase', letterSpacing: '0.06em' })}>Protective stop {stopState === 'error' ? '· unverified' : stopState === 'loading' ? '' : stop ? '· resting' : '· not placed'}</span>
 
           {stopState === 'loading' ? (
             <span className={css({ fontFamily: 'mono', fontSize: '9px', color: 'github.textMuted' })}>checking for a resting stop…</span>
           ) : stopState === 'error' ? (
-            <span className={css({ fontFamily: 'mono', fontSize: '9px' })} style={{ color: ZONE_COLORS.warn }}>couldn&apos;t verify resting stops — <button type="button" onClick={() => void refetchStop()} className={css({ color: 'github.link', bg: 'transparent', border: 'none', cursor: 'pointer', padding: 0, textDecoration: 'underline' })}>retry</button></span>
+            // The stop read failed or HL returned an incomplete row. A stop may still
+            // rest, so offer the cancel (the server picks the stop) beside the retry.
+            <span data-testid="insights-stop-unverified" className={css({ fontFamily: 'mono', fontSize: '9px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' })} style={{ color: ZONE_COLORS.warn }}>
+              couldn&apos;t verify resting stops —
+              <button type="button" disabled={stopBusy} onClick={() => void refetchStop()} className={css({ color: 'github.link', _disabled: { opacity: 0.5 }, bg: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 2px', textDecoration: 'underline', _focusVisible: { outline: '2px solid token(colors.github.link)' } })}>retry</button>
+              {mode === 'live' && <button type="button" data-testid="insights-stop-cancel-unverified" disabled={stopBusy} onClick={() => void cancelStop(true)} className={css({ fontFamily: 'mono', fontSize: '10px', color: 'zone.danger', bg: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 2px', textDecoration: 'underline', _disabled: { opacity: 0.5 }, _focusVisible: { outline: '2px solid token(colors.github.link)' } })}>{stopBusy ? '…' : 'cancel unreadable stop'}</button>}
+            </span>
           ) : stop ? (
             // A stop already rests — one stop per coin; cancel to re-place wider/tighter.
             <div className={css({ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' })}>
               <span data-testid="insights-stop-placed" className={css({ fontFamily: 'mono', fontSize: '11px' })} style={{ color: ZONE_COLORS.ok }}>✓ resting @ {fmtPx(stop.triggerPx)} (size {stop.sz})</span>
-              <button type="button" data-testid="insights-stop-cancel" disabled={stopBusy} onClick={() => void cancelStop()} className={css({ fontFamily: 'mono', fontSize: '10px', color: 'zone.danger', bg: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 2px', textDecoration: 'underline', _disabled: { opacity: 0.5 }, _focusVisible: { outline: '2px solid token(colors.github.link)' } })}>{stopBusy ? '…' : 'cancel / re-place'}</button>
+              <button type="button" data-testid="insights-stop-cancel" disabled={stopBusy} onClick={() => void cancelStop(false)} className={css({ fontFamily: 'mono', fontSize: '10px', color: 'zone.danger', bg: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 2px', textDecoration: 'underline', _disabled: { opacity: 0.5 }, _focusVisible: { outline: '2px solid token(colors.github.link)' } })}>{stopBusy ? '…' : 'cancel / re-place'}</button>
             </div>
           ) : (
             <>

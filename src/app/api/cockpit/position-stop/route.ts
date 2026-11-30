@@ -65,7 +65,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const limit = checkRateLimit(`position-stop:${getClientIdentifier(request)}`, STOP_MAX_PER_MIN, 60_000);
   if (!limit.allowed) return NextResponse.json({ ok: false, error: 'Too many requests' }, { status: 429 });
 
-  let body: { action?: unknown; coin?: unknown; triggerPx?: unknown };
+  let body: { action?: unknown; coin?: unknown; triggerPx?: unknown; incompleteOnly?: unknown };
   try { body = (await request.json()) as typeof body; } catch { return NextResponse.json({ ok: false, error: 'Invalid body' }, { status: 400 }); }
   const action = body.action === 'place' || body.action === 'cancel' ? body.action : null;
   const coin = typeof body.coin === 'string' ? body.coin.trim().toUpperCase() : '';
@@ -78,8 +78,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // ----- CANCEL -----
   if (action === 'cancel') {
     try {
-      const { stop, remaining } = await findStopToCancel(coin);
-      if (!stop) return NextResponse.json({ ok: false, error: `No resting ${coin} stop to cancel` }, { status: 409 });
+      const incompleteOnly = body.incompleteOnly === true;
+      const { stop, remaining } = await findStopToCancel(coin, { incompleteOnly });
+      if (!stop) return NextResponse.json({ ok: false, error: incompleteOnly ? `No unreadable ${coin} stop row rests now: read the stops again` : `No resting ${coin} stop to cancel` }, { status: 409 });
       const res = await cancelStopOnHl(coin, stop.oid);
       await writeAnalysisLog({ sessionId: session.id, source: 'position-stop', severity: 'info', message: `CANCEL STOP: ${coin} oid ${stop.oid} ${stop.orderType || '(no order type)'} (${res.pushed ? 'pushed' : 'paper'}), ${remaining} other stop or trigger rows rest.` }).catch(() => {});
       return NextResponse.json({ ok: true, action, pushed: res.pushed, oid: stop.oid, remaining });

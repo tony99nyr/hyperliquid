@@ -61,6 +61,8 @@ export interface OpenPositionsPanelProps {
   positionsOverride?: { positions: PositionRow[]; latestPnlByCoin: Record<string, PnlSnapshot> };
   /** Test/RSC seed for resting stops (only used alongside positionsOverride). */
   stopsOverride?: Record<string, RestingStop>;
+  /** Test/RSC seed for coins whose stops are unreadable (only used alongside positionsOverride). */
+  unreadableStopsOverride?: string[];
   /** Test/RSC seed for real account risk (only used alongside positionsOverride). */
   riskOverride?: Record<string, AccountRisk>;
 }
@@ -78,6 +80,7 @@ export default function OpenPositionsPanel({
   onNewPosition,
   positionsOverride,
   stopsOverride,
+  unreadableStopsOverride,
   riskOverride,
 }: OpenPositionsPanelProps) {
   const live = usePositionPnl(positionsOverride ? null : sessionId);
@@ -90,6 +93,9 @@ export default function OpenPositionsPanel({
   const liveStops = useStops(!positionsOverride);
   const stopsByCoin = positionsOverride ? (stopsOverride ?? {}) : liveStops.stopsByCoin;
   const stopsLoaded = positionsOverride ? true : liveStops.loaded;
+  const stopUnreadable = (coin: string) => positionsOverride
+    ? (unreadableStopsOverride ?? []).includes(coin)
+    : liveStops.readFailed || liveStops.unreadableCoins.includes(coin);
 
   // REAL liquidation + effective leverage from HL (reflects posted margin). The fold's
   // liq formula (entry×lev-setting) ignores margin you add, so it shows a static,
@@ -180,6 +186,7 @@ export default function OpenPositionsPanel({
               mode={mode}
               stop={stopsByCoin[p.coin]}
               stopsLoaded={stopsLoaded}
+              stopUnreadable={stopUnreadable(p.coin)}
               risk={riskByCoin[p.coin]}
               nowMs={nowMs}
               onOpenInsights={() => setInsightsCoin(p.coin)}
@@ -275,6 +282,7 @@ function PositionRowCard({
   mode,
   stop,
   stopsLoaded,
+  stopUnreadable,
   risk,
   nowMs,
   onOpenInsights,
@@ -288,6 +296,7 @@ function PositionRowCard({
   mode: TradingMode;
   stop: RestingStop | undefined;
   stopsLoaded: boolean;
+  stopUnreadable: boolean;
   risk: AccountRisk | undefined;
   nowMs: number;
   onOpenInsights: () => void;
@@ -311,7 +320,7 @@ function PositionRowCard({
     liqPxOverride: risk?.liqPx ?? d.liqPx,
     regime,
   });
-  const stopState = stopStatus(stop, d.markPx, mode);
+  const stopState = stopStatus(stop, d.markPx, mode, stopUnreadable);
   const pct = uPnlPct(side, d.entryPx, d.markPx);
   const upnl = d.unrealizedPnlUsd;
   const upnlColor = upnl == null ? GH.text : upnl >= 0 ? ZONE_COLORS.ok : ZONE_COLORS.danger;
@@ -400,6 +409,18 @@ function PositionRowCard({
             className={css({ alignSelf: 'flex-start', fontFamily: 'mono', fontSize: '10px', fontWeight: 'semibold', border: '1px solid', borderRadius: '5px', paddingX: '7px', paddingY: '3px', cursor: 'pointer', _hover: { textDecoration: 'underline' }, _focusVisible: { outline: '2px solid token(colors.github.link)', outlineOffset: '2px' } })}
           >
             ⚠ no stop — set one ›
+          </button>
+        ) : stopState.state === 'unknown' ? (
+          <button
+            type="button"
+            data-testid="stop-status"
+            data-state="unknown"
+            onClick={onOpenInsights}
+            aria-label={`${pos.coin} stop could not be verified — open insights to check it`}
+            style={{ color: ZONE_COLORS.warn, background: 'rgba(217,164,65,0.10)', borderColor: 'rgba(217,164,65,0.34)' }}
+            className={css({ alignSelf: 'flex-start', fontFamily: 'mono', fontSize: '10px', fontWeight: 'semibold', border: '1px dashed', borderRadius: '5px', paddingX: '7px', paddingY: '3px', cursor: 'pointer', _hover: { textDecoration: 'underline' }, _focusVisible: { outline: '2px solid token(colors.github.link)', outlineOffset: '2px' } })}
+          >
+            ? stop unverified — check ›
           </button>
         ) : (
           <span data-testid="stop-status" data-state="na" title="Paper trading has no resting exchange stops" className={css({ fontFamily: 'mono', fontSize: '10px', color: 'cockpit.faint' })}>stop n/a · paper</span>

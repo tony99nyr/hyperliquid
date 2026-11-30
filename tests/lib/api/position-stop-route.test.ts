@@ -98,10 +98,11 @@ describe('position-stop route', () => {
   it('cancel: cancels the resting stop, also when the stop rows are incomplete', async () => {
     findOpenStop.mockRejectedValue(new Error('cannot read the SOL stops'));
     findStopToCancel.mockResolvedValue({ stop: { oid: 42, triggerPx: null, sz: 2 }, remaining: 1 });
-    const res = await POST(postReq({ action: 'cancel', coin: 'SOL' }));
+    const res = await POST(postReq({ action: 'cancel', coin: 'SOL', incompleteOnly: true }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ oid: 42, remaining: 1 });
     expect(cancelStopOnHl).toHaveBeenCalledWith('SOL', 42);
+    expect(findStopToCancel).toHaveBeenCalledWith('SOL', { incompleteOnly: true });
   });
 
   it('cancel: 409 when there is no resting stop', async () => {

@@ -88,6 +88,22 @@ describe('OpenPositionsPanel', () => {
     expect(s.tagName).toBe('BUTTON'); // clickable → opens insights to set one
   });
 
+  it('shows an unverified stop (clickable), not NO STOP, when the coin stops are unreadable', () => {
+    render(
+      <OpenPositionsPanel
+        sessionId={null}
+        mode="live"
+        positionsOverride={{ positions: [position({ side: 'short' })], latestPnlByCoin: { ETH: pnl('ETH', 1700, 0) } }}
+        stopsOverride={{}}
+        unreadableStopsOverride={['ETH']}
+      />,
+    );
+    const s = screen.getByTestId('stop-status');
+    expect(s.getAttribute('data-state')).toBe('unknown');
+    expect(s.textContent).toContain('unverified');
+    expect(s.tagName).toBe('BUTTON');
+  });
+
   it('shows N/A protection in paper (no exchange stops there)', () => {
     render(
       <OpenPositionsPanel
