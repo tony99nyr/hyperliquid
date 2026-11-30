@@ -38,8 +38,8 @@ import {
 import { scanReversionExtremes } from '@/lib/scout/reversion-scan-service';
 import { readHouseholdExposure } from '@/lib/household/household-exposure-service';
 import { checkCircuitBreaker } from '@/lib/risk/circuit-breaker-service';
-import { splitTrend, opportunityFlag, trendLine, conditionalSetup, type OpportunityFlag, type ConditionalSetup } from '@/lib/skills/desk-review-business-logic';
-import { upcomingEvents, eventDeskLine, calendarExhausted } from '@/lib/skills/event-calendar-business-logic';
+import { splitTrend, opportunityFlag, trendLine, conditionalSetup, venueReadFailure, type OpportunityFlag, type ConditionalSetup } from '@/lib/skills/desk-review-business-logic';
+import { upcomingEvents, eventDeskLine, calendarExhausted, straddlePrepCommand } from '@/lib/skills/event-calendar-business-logic';
 import { fetch30yRead, fetchLiquidityDashboard } from '@/lib/skills/macro-rates-service';
 import { ratesLine, liquidityLine } from '@/lib/skills/macro-rates-business-logic';
 import { validateEnv } from '@/lib/env/env';
@@ -154,7 +154,7 @@ run(async () => {
   for (const e of events) {
     line(eventDeskLine(e));
     if (e.note) line(`   ${e.note}`);
-    if (e.prepDue) line(`   🚨 RUN NOW: pnpm straddle:prep --coin ${e.straddleCoin ?? 'BTC'} --event ${e.name} --print ${new Date(e.atMs).toISOString()}`);
+    if (e.prepDue) line(`   🚨 RUN NOW: ${straddlePrepCommand(e.straddleCoin ?? 'BTC', e.name, e.atMs)}`);
   }
 
   // ===================== MACRO — the 30Y fiscal/liquidity barometer =====================
@@ -174,6 +174,7 @@ run(async () => {
     fetchAllMids(network).catch(() => ({}) as Record<string, number>),
     fetchMetaAndAssetCtxs(network).catch(() => ({}) as Record<string, HlAssetCtx>),
   ]);
+  const positionsUnavailable = venueReadFailure(addr, ch);
   const positions = (ch?.positions ?? []).filter((p) => p.size > 0);
   const armed = ladders.filter((l) => l.status === 'armed');
   const drafts = ladders.filter((l) => l.status === 'draft');
@@ -224,7 +225,10 @@ run(async () => {
 
   // ===================== PRINT: THE BOOK =====================
   header('THE BOOK');
-  if (positions.length === 0) line('Live positions: none (flat).');
+  if (positionsUnavailable) {
+    line(`Live positions: UNAVAILABLE (${positionsUnavailable}). Do NOT read the book as flat: run the review again or check the venue.`);
+    for (const p of positions) line(`  (last cached) ${p.side.toUpperCase()} ${p.size} ${p.coin} @ ${p.entryPx ?? '?'}`);
+  } else if (positions.length === 0) line('Live positions: none (flat).');
   else {
     line('Live positions:');
     for (const p of positions) {
@@ -347,6 +351,7 @@ run(async () => {
         {
           at: new Date(now).toISOString(),
           book: {
+            positionsUnavailable,
             positions: positions.map((p) => ({ coin: p.coin, side: p.side, size: p.size, entryPx: p.entryPx, unrealizedPnl: p.unrealizedPnl, leverage: p.leverage, liquidationPx: p.liquidationPx })),
             armedLadders: armed.map((l) => ({ id: l.id, title: l.title, mode: l.mode, coins: uniq(l.rungs.map((r) => r.coin)), rungCount: l.rungs.length, expiresAt: l.expiresAt })),
             draftLadders: drafts.map((l) => ({ id: l.id, title: l.title, coins: uniq(l.rungs.map((r) => r.coin)), rungCount: l.rungs.length })),

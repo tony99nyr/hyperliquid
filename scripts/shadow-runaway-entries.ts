@@ -1,4 +1,5 @@
 /** Read-only paired shadow replay for historical runaway entry variants. */
+import { run } from './_skill-runtime';
 import { fetchCandles } from '@/lib/hyperliquid/candle-service';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
 import {
@@ -181,4 +182,5 @@ async function main(): Promise<void> {
   console.log(`Decision gate: do not consider adoption before 10 episodes; require paired improvement CI to exclude 0 after overshoot.`);
 }
 
-void main().catch((error: unknown) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+// `run` loads .env.local first: without it the Supabase client has no configuration.
+run(main);

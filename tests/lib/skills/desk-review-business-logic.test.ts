@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { splitTrend, opportunityFlag, trendLine, conditionalSetup } from '@/lib/skills/desk-review-business-logic';
+import { splitTrend, opportunityFlag, trendLine, conditionalSetup, venueReadFailure } from '@/lib/skills/desk-review-business-logic';
 import type { TimeframeRead, MarketTimeframe } from '@/lib/skills/analyze-market-business-logic';
 
 const r = (
@@ -102,5 +102,18 @@ describe('conditionalSetup', () => {
   it('neutral + no edge → none (nothing to pre-position)', () => {
     const s = conditionalSetup({ trend: neutralTrend, rubricBest: { side: 'short', opportunity: 30, badge: 'NO-EDGE' }, reversion: null });
     expect(s.shape).toBe('none');
+  });
+});
+
+describe('venueReadFailure — a failed venue read is never flat', () => {
+  it('null when the read listed the positions, also an empty list', () => {
+    expect(venueReadFailure('0xabc', { positionsListed: true })).toBeNull();
+  });
+
+  it('names the reason for a missing address, a failed read, an error and a response with no list', () => {
+    expect(venueReadFailure(null, null)).toMatch(/HL_ACCOUNT_ADDRESS/);
+    expect(venueReadFailure('0xabc', null)).toBe('the HL read failed');
+    expect(venueReadFailure('0xabc', { error: 'HTTP 429', positionsListed: true })).toBe('the HL read failed: HTTP 429');
+    expect(venueReadFailure('0xabc', {})).toMatch(/did not list/);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { upcomingEvents, prepDueEvent, eventDeskLine, nearestBlackoutEvent, calendarExhausted, clampDraftExpiryForEvents } from '@/lib/skills/event-calendar-business-logic';
+import { upcomingEvents, prepDueEvent, eventDeskLine, nearestBlackoutEvent, calendarExhausted, clampDraftExpiryForEvents, eventAtPrint, straddlePrepCommand } from '@/lib/skills/event-calendar-business-logic';
 import type { EconEvent } from '@/lib/skills/economic-events';
 
 const FOMC = '2026-07-29T18:00:00Z';
@@ -95,5 +95,29 @@ describe('clampDraftExpiryForEvents — drafter event discipline (08-23)', () =>
   it('SKIPS (null) when the clamped life is under the minimum', () => {
     const now = at('2026-07-26T14:00:00Z'); // event−72h is Jul 26 18:00 → only 4h of life
     expect(clampDraftExpiryForEvents(now, now + 120 * H, undefined, undefined, events)).toBeNull();
+  });
+});
+
+describe('eventAtPrint — the manual prep path finds the listed event', () => {
+  it('matches on the instant, with or without milliseconds in the text', () => {
+    expect(eventAtPrint(Date.parse(new Date(FOMC).toISOString()), events)?.name).toBe('FOMC');
+    expect(eventAtPrint(at(FOMC), events)?.name).toBe('FOMC');
+  });
+
+  it('returns null for an unlisted or invalid print time', () => {
+    expect(eventAtPrint(at(FOMC) + 60_000, events)).toBeNull();
+    expect(eventAtPrint(Number.NaN, events)).toBeNull();
+  });
+});
+
+describe('straddlePrepCommand — safe to paste into a shell', () => {
+  it('single-quotes an event name with spaces and parentheses', () => {
+    expect(straddlePrepCommand('ETH', 'CPI (Nov data)', at('2026-12-10T13:30:00Z'))).toBe(
+      "pnpm straddle:prep --coin ETH --event 'CPI (Nov data)' --print 2026-12-10T13:30:00.000Z",
+    );
+  });
+
+  it('escapes a single quote in the name', () => {
+    expect(straddlePrepCommand('BTC', "Fed's FOMC", at(FOMC))).toContain("--event 'Fed'\\''s FOMC' --print");
   });
 });

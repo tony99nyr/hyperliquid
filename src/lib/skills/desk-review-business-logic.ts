@@ -9,6 +9,22 @@ import type { TimeframeRead, MarketTimeframe } from './analyze-market-business-l
 
 export type TrendDir = 'bull' | 'bear' | 'neutral';
 
+/**
+ * Why the venue position read cannot prove the book, or null when it can. A failed read
+ * parses as an empty list, and an empty list reads as flat: the desk must print
+ * "unavailable" in that case, never "flat".
+ */
+export function venueReadFailure(
+  address: string | null | undefined,
+  state: { error?: string; positionsListed?: boolean } | null,
+): string | null {
+  if (!address) return 'no HL_ACCOUNT_ADDRESS in this environment';
+  if (!state) return 'the HL read failed';
+  if (state.error) return `the HL read failed: ${state.error}`;
+  if (state.positionsListed !== true) return 'the HL response did not list the positions';
+  return null;
+}
+
 /** Confidence-weighted directional sign over a set of TF reads (−1..+1). */
 function dirScore(reads: TimeframeRead[]): number {
   let num = 0;

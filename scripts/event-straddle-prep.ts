@@ -1,6 +1,6 @@
 /** Manual entry to the same atomic, draft-only prep path as the production cron. */
 import { readFileSync } from 'node:fs';
-import { ECONOMIC_EVENTS } from '@/lib/skills/economic-events';
+import { eventAtPrint } from '@/lib/skills/event-calendar-business-logic';
 import { prepEventStraddle } from '@/lib/ladder/event-straddle-prep-service';
 import { eventStraddlePrepDeps } from '@/lib/ladder/event-straddle-prep-io';
 
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
   const print = new Date(rawPrint).toISOString();
   // A manual name may differ from the calendar label. The print time still selects
   // the same event key as the cron, so the second run cannot draft another pair.
-  const listed = ECONOMIC_EVENTS.find((event) => event.atIso === print);
+  const listed = eventAtPrint(Date.parse(print));
   const event = listed ?? { name, atIso: print, straddleCoin: arg('coin') ?? 'ETH' };
   const gateArg = arg('gate-pct');
   const riskArg = arg('risk');

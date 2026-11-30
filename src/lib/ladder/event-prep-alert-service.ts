@@ -10,7 +10,7 @@
 
 import 'server-only';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
-import { prepDueEvent } from '@/lib/skills/event-calendar-business-logic';
+import { prepDueEvent, straddlePrepCommand } from '@/lib/skills/event-calendar-business-logic';
 import { sendDiscord, isDiscordConfigured } from '@/lib/infrastructure/notify/discord-notify';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { validateEnv } from '@/lib/env/env';
@@ -70,7 +70,7 @@ export async function runEventPrepAlert(now: number = Date.now()): Promise<Event
   const base = validateEnv().COCKPIT_BASE_URL.replace(/\/$/, '');
   const msg =
     `🚨 **${e.name} in ~${minsOut} min — PREP + ARM THE STRADDLE NOW**\n` +
-    `\`pnpm straddle:prep --coin ${coin} --event ${e.name} --print ${new Date(e.atMs).toISOString()}\`\n` +
+    `\`${straddlePrepCommand(coin, e.name, e.atMs)}\`\n` +
     `Drafts the two OCO legs off the LIVE pre-print reference — then arm in the cockpit ` +
     `👉 ${base}/cockpit?tab=ladders  (don't hold naked directional risk through the print).`;
   if (isDiscordConfigured()) await sendDiscord(msg, 'HL Event Desk').catch(() => {});

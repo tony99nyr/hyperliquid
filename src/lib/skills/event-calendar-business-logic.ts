@@ -57,6 +57,20 @@ export function nearestBlackoutEvent(
   return nearest ?? null;
 }
 
+/** The calendar entry that prints at `printMs`, or null. The match is on the instant,
+ *  not on the text: `2026-12-09T19:00:00Z` and `2026-12-09T19:00:00.000Z` are one print. PURE. */
+export function eventAtPrint(printMs: number, events: EconEvent[] = ECONOMIC_EVENTS): EconEvent | null {
+  if (!Number.isFinite(printMs)) return null;
+  return events.find((e) => Date.parse(e.atIso) === printMs) ?? null;
+}
+
+/** The manual prep command for an event, safe to paste into a shell. An event name has
+ *  spaces and parentheses ("CPI (Nov data)"), so the name is single-quoted. PURE. */
+export function straddlePrepCommand(coin: string, name: string, atMs: number): string {
+  const quoted = `'${name.replace(/'/g, `'\\''`)}'`;
+  return `pnpm straddle:prep --coin ${coin} --event ${quoted} --print ${new Date(atMs).toISOString()}`;
+}
+
 /** TRUE when the hand-curated calendar has NO future entries at all — the event
  *  blackout is then structurally inert (fail-open) and the operator must curate
  *  economic-events.ts. Distinct from a genuinely quiet 10-day window. PURE. */
