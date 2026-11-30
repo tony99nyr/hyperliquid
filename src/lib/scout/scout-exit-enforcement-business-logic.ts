@@ -16,7 +16,9 @@
  * frozen WITHOUT an event-flatten rule, and bolting one on mid-test would change the
  * strategy being measured (the p-hack we forbid). Event handling stays the model's
  * advisory preference for CURRENT lanes; future pre-registrations may freeze an
- * event rule from day one.
+ * event rule from day one. For htf-trend, the model's close within 24h before a print
+ * is part of the lane as tested (operator decision 2026-11-30), and modelCloseRefusal
+ * below refuses a model close for any other reason.
  *
  * Null-safety doctrine: missing data NEVER exits (a blind close is an act, not a
  * safety) — except the stop check, which uses only the mark + the stored stop.
@@ -133,10 +135,11 @@ export function modelCloseRefusal(
 ): string | null {
   if (pos.lane !== 'htf-trend') return null;
   if (decideEnforcedExit(pos, markPx, { htf }, now)) return null;
-  if (msToNextPrint != null && msToNextPrint > 0 && msToNextPrint <= HTF_PRE_PRINT_CLOSE_HOURS * 3_600_000) return null;
+  const printAhead = msToNextPrint != null && msToNextPrint > 0;
+  if (printAhead && msToNextPrint <= HTF_PRE_PRINT_CLOSE_HOURS * 3_600_000) return null;
   const stop = pos.stopPx != null ? `the stored stop ${pos.stopPx} is not hit${markPx == null ? ' (no mark)' : ` at mark ${markPx}`}` : 'the position has no stored stop';
   const channel = htf ? 'the 10d-channel daily close-through is not hit' : 'the daily scan is unavailable';
-  const print = msToNextPrint != null && msToNextPrint > 0 ? `the next print is ${(msToNextPrint / 3_600_000).toFixed(0)}h out (> ${HTF_PRE_PRINT_CLOSE_HOURS}h)` : 'no print is within the calendar horizon';
+  const print = printAhead ? `the next print is ${(msToNextPrint / 3_600_000).toFixed(1)}h out (> ${HTF_PRE_PRINT_CLOSE_HOURS}h)` : 'no print is within the calendar horizon';
   return `htf-trend close refused: ${stop}; ${channel}; ${print}. The lane has no other exit. Hold the position.`;
 }
 

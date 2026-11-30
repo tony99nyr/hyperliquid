@@ -60,7 +60,6 @@ export function nearestBlackoutEvent(
 /** The calendar entry that prints at `printMs`, or null. The match is on the instant,
  *  not on the text: `2026-12-09T19:00:00Z` and `2026-12-09T19:00:00.000Z` are one print. PURE. */
 export function eventAtPrint(printMs: number, events: EconEvent[] = ECONOMIC_EVENTS): EconEvent | null {
-  if (!Number.isFinite(printMs)) return null;
   return events.find((e) => Date.parse(e.atIso) === printMs) ?? null;
 }
 

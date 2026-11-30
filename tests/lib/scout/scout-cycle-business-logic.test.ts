@@ -3,7 +3,7 @@
  * The propose kind is the STEWARD lane: a page + log, never an execution.
  */
 import { describe, it, expect } from 'vitest';
-import { parseScoutDecision } from '@/lib/scout/scout-cycle-business-logic';
+import { parseScoutDecision, snapshotEvents } from '@/lib/scout/scout-cycle-business-logic';
 
 describe('parseScoutDecision — propose (steward lane, never executes)', () => {
   it('accepts a well-formed proposal and clips lengths', () => {
@@ -51,5 +51,28 @@ describe('parseScoutDecision — close (session resolved by coin when omitted)',
 
   it('still requires a coin', () => {
     expect(parseScoutDecision(JSON.stringify({ action: 'close', sessionId: 'abc' })).kind).toBe('error');
+  });
+});
+
+describe('snapshotEvents — the snapshot lists every event that gates entries', () => {
+  const H = 3_600_000;
+  const print = Date.parse('2026-11-25T13:30:00Z');
+  const events = [
+    { name: 'PCE', atIso: '2026-11-25T13:30:00Z', note: 'Awareness only (catalyst-class study).' },
+    { name: 'FOMC', atIso: '2026-12-09T19:00:00Z' },
+  ];
+
+  it('marks entryBlackout from 48h before the print, also for an awareness-only event', () => {
+    expect(snapshotEvents(print - 48 * H, events)[0]).toMatchObject({ name: 'PCE', hoursOut: 48, entryBlackout: true });
+    expect(snapshotEvents(print - 48 * H - 1, events)[0]).toMatchObject({ name: 'PCE', entryBlackout: false });
+  });
+
+  it('keeps a print listed, with entryBlackout, for the 4h post-print window of the executor', () => {
+    expect(snapshotEvents(print + H, events)[0]).toMatchObject({ name: 'PCE', hoursOut: -1, entryBlackout: true });
+    expect(snapshotEvents(print + 4 * H, events).map((e) => e.name)).toEqual([]);
+  });
+
+  it('drops an event past the horizon', () => {
+    expect(snapshotEvents(print - 24 * H, events).map((e) => e.name)).toEqual(['PCE']);
   });
 });

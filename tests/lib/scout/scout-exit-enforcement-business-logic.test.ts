@@ -131,7 +131,7 @@ describe('modelCloseRefusal — a model close of htf-trend needs a frozen exit',
     const refusal = modelCloseRefusal(pos(), 2200, holdRead, 30 * H, NOW);
     expect(refusal).toMatch(/htf-trend close refused/);
     expect(refusal).toMatch(/stored stop 2132 is not hit at mark 2200/);
-    expect(refusal).toMatch(/30h out/);
+    expect(refusal).toMatch(/30\.0h out/);
   });
 
   it('allows the stored stop and the 10d-channel close', () => {

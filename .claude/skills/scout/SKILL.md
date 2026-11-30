@@ -67,7 +67,12 @@ wake:
 3. **Manage open positions first (risk before opportunity).** For each open paper
    position, judge hold vs exit (health, thesis intact, near stop/target). A
    position showing `atTarget: true` (or a `position-at-target` trigger) is a
-   MANDATORY close per the reversion exit rule — take it. If an exit is warranted:
+   MANDATORY close per the reversion exit rule — take it. An **htf-trend** position has
+   three exits only: its stored stop is hit, the 10-day channel daily close is hit (the
+   daemon runs both), or a calendar print is within 24h ahead (operator decision
+   2026-11-30). Health, a rubric badge, a GO-drop or a profit level is NOT an exit of
+   that lane. The headless executor refuses such a close; this manual command does not,
+   so do not send it. If an exit is warranted:
    `pnpm scout:trade --exit --coin <COIN> [--session <id>] [--hypothesis <id>] [--fraction 0.5] --note "<why>"`
    `--session` is OPTIONAL — omitted, it resolves the paper session holding that coin
    (the headless JSON `{"action":"close","coin":"SOL",...}` needs no sessionId). Pass

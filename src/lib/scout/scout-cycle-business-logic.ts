@@ -5,6 +5,8 @@
  */
 
 import { join } from 'node:path';
+import { ECONOMIC_EVENTS, type EconEvent } from '@/lib/skills/economic-events';
+import { EVENT_ENTRY_BLACKOUT_HOURS, EVENT_POST_PRINT_BUFFER_HOURS } from './scout-execution-guard';
 
 export interface HypothesisSummaryRow {
   statement: string;
@@ -147,4 +149,36 @@ export function parseScoutDecision(raw: string): { kind: 'open' | 'close'; args:
     return { kind: 'close', args };
   }
   return { kind: 'error', error: `unknown action ${String((d as { action?: unknown }).action)}` };
+}
+
+export interface SnapshotEvent {
+  name: string;
+  at: string;
+  /** Hours to the print, one decimal. Negative = the print was that long ago. */
+  hoursOut: number;
+  note: string | null;
+  /** TRUE = the executor refuses a directional open now. */
+  entryBlackout: boolean;
+}
+
+/**
+ * The calendar events of the scout snapshot, soonest first. The list covers the same
+ * window as the executor blackout (assertEventClear with nearestBlackoutEvent): a print
+ * stays listed for EVENT_POST_PRINT_BUFFER_HOURS after its time, because the executor
+ * still refuses opens then. `entryBlackout` holds for every listed event, also one whose
+ * note says "Awareness only": on 2026-11-25 the model sent 8 opens into the PCE blackout.
+ */
+export function snapshotEvents(now: number, events: EconEvent[] = ECONOMIC_EVENTS, horizonDays = 10): SnapshotEvent[] {
+  const HOUR = 3_600_000;
+  return events
+    .map((e) => ({ e, msOut: Date.parse(e.atIso) - now }))
+    .filter((x) => Number.isFinite(x.msOut) && x.msOut > -EVENT_POST_PRINT_BUFFER_HOURS * HOUR && x.msOut <= horizonDays * 24 * HOUR)
+    .sort((a, b) => a.msOut - b.msOut)
+    .map(({ e, msOut }) => ({
+      name: e.name,
+      at: new Date(now + msOut).toISOString(),
+      hoursOut: Math.round((msOut / HOUR) * 10) / 10,
+      note: e.note ?? null,
+      entryBlackout: msOut <= EVENT_ENTRY_BLACKOUT_HOURS * HOUR,
+    }));
 }

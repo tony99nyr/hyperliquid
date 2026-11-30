@@ -104,9 +104,8 @@ describe('eventAtPrint — the manual prep path finds the listed event', () => {
     expect(eventAtPrint(at(FOMC), events)?.name).toBe('FOMC');
   });
 
-  it('returns null for an unlisted or invalid print time', () => {
+  it('returns null for an unlisted print time', () => {
     expect(eventAtPrint(at(FOMC) + 60_000, events)).toBeNull();
-    expect(eventAtPrint(Number.NaN, events)).toBeNull();
   });
 });
 

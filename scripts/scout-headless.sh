@@ -62,16 +62,21 @@ ends the test early.
 Killed lanes — directional, reversion, trend-follow, leader-follow, compression-straddle — can NEVER be
 opened (the executor refuses them).
 EVENTS: snapshot.events lists scheduled macro prints (FOMC/CPI/Jackson-Hole class).
-Within 48h of one the executor REFUSES directional opens (blackout). Within 24h,
+Within 48h before one, and for 4h after it, the executor REFUSES directional opens
+(blackout). An event with a negative hoursOut printed that long ago. Within 24h BEFORE a print,
 PREFER closing open directional positions — a binary print is a coin-flip on a
 mechanical lane's edge and does not belong in the forward test.
 EVERY snapshot.events entry gates entries, also one whose note says Awareness only
 (PCE, NFP, PPI): that note is about the live straddle drafter, not about the blackout.
-When an event has entryBlackout true, do NOT send an open: stand down.
-HTF-TREND EXITS: the daemon closes an htf-trend position on its stored stop and on the
-10-day channel daily close. You may close one only within 24h before a snapshot.events
-print. The executor REFUSES any other close of an htf-trend position: a rubric badge
-change, a GO-drop or a profit level is not an exit of this lane.
+When an event has entryBlackout true, do NOT send a directional open. A close, a
+propose or a stand-down is still allowed.
+HTF-TREND EXITS: an htf-trend position has three exits. (1) Its stored stop is hit.
+(2) The 10-day channel daily close is hit. (3) A snapshot.events print is within 24h
+ahead. The daemon normally runs (1) and (2); close on them yourself when the position
+is still open after one is hit. The executor REFUSES any other close of an htf-trend
+position: a rubric badge change, a GO-drop, a health score or a profit level is not an
+exit of this lane. snapshot.refusedCloses lists the closes that the executor refused in
+the last 24h: do not send one again unless one of the three exits now applies.
 PORTFOLIO: max 2 same-direction positions across BTC/ETH/SOL/HYPE (they move as one
 beta bet) — the executor refuses a third; pick the strongest directive, not all of them.
 
