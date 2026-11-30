@@ -726,3 +726,88 @@ the implementation with expectancy or amend the registered rule.
   operator in the Lanes tab.
 - **No rule changes.** DESK_PROFITABILITY gains a dated entry: lever 1 reached
   its n=20 checkpoint and did not pass.
+
+### 2026-11-30 review (day 160, weekly retro)
+
+- **Scorecard (deterministic):** the account-level KILL stands (legacy lanes,
+  stopped): net −$86.62 over 120 trades. htf-trend: 23 closed, 65% win, net
+  +$114.83, run-rate $28/mo, CONTINUE; donchian-20-10 expectancy +0.42R (was
+  +0.49R at n=20). The NAS card (12:55Z, zero missing funding hours) gives the
+  reason: expectancy 0.06R with the largest 5-day entry cluster removed, 0.04R
+  after the 0.7 haircut, below the +0.25R bar. No position is open.
+- **Week's resolutions (3, all htf-trend, all closed by the model, none by the
+  daemon):** BTC short fc0aa4e2 +$3.19 and ETH short 31f13754 +$1.51, both
+  closed Nov 24 inside the 24h window before the PCE print. That close follows
+  the standing 24h-to-print rule. HYPE short 49d467b1 −$3.66, closed Nov 27
+  09:40Z: **a rule fault.** The model called the 66.98 stop "not an htf-trend
+  stop" and applied the retired rubric-crossing exit. The 66.98 stop is the
+  directive stop measured from the fill, and the 10-day channel near 70.0 is
+  the separate trailing exit. Neither had triggered. The row stays in the
+  ledger as a real trade. Reminder of the frozen rule, not a new rule: an
+  htf-trend position closes only on the 10-day channel daily close, the stop,
+  or the 24h-to-print rule. Rubric badge, health score and distance to the
+  stop are not exits for this lane.
+- **Event cost on this lane:** PCE is awareness-only and still takes part in
+  the blackout and the 24h close rule. This week it closed two winning shorts
+  early and delayed the HYPE entry by 42h (8 opens refused Nov 25 01:51Z to
+  17:16Z, filled 17:51Z). The model's reasoning said that PCE was not a
+  blackout while the executor refused it: the snapshot wording misleads the
+  model. The rule is frozen; the wording fix is a follow-up.
+- **Shadow replay:** htf-trend 43 episodes, 14 matched, 29 missed (67%), beside
+  a ledger n of 23. No new miss this week: the one new episode (HYPE short,
+  Nov 24 bar) matched, late because of the blackout. compression-straddle
+  (KILLED): 22 episodes, 18 missed; the new miss (HYPE long Nov 30) is the kill
+  working.
+- **Perf report (since last retro), quoted:** "fade-short-pyramid | live |
+  COLLECT | n/a | 1 | 1 | $-10.98 | -0.24 r_slip | 1/10", "htf-trend | scout |
+  CONTINUE | CONTINUE (2026-11-30T12:55:11.622+00:00) | 23 | 1 | $1.04 | -0.07
+  r | 23/20". Forecast to 2026-12-30: "P5 / P50 / P95: $-10.98 / $0.00 /
+  $0.00", "P(net>0): 0.0% | Expected monthly: $-3.66 | Realised live net/month
+  (last 90d): $-3.66" (inputs hash 4ed7868b). The ledger resolved before the
+  report.
+- **Ledger expectancy:** 31 closed, net $38.41, expectancy +0.02R. Every family
+  COLLECT. New rows: HYPE runaway short 6370d89e LOST −0.24R (−$10.98), HYPE
+  runaway long edac0ae4 never filled (disarmed Nov 27). fade-short-pyramid: 4
+  closed, +0.00R. event-straddle unchanged: 8/10.
+- **Discard vet:** 2 vetted. SOL runaway long c7700c8b (archived, never armed)
+  never triggered. HYPE runaway long edac0ae4 (disarmed Nov 27 16:59Z on the
+  operator's word) would have fired at 20:00Z and sits at +0.51R, still open on
+  its one path. The discard reason was sound at the time (bear-aligned majors,
+  leaders adding shorts, no rubric long edge). One path, no lesson. 0 missed
+  targets, 0 dodged stops.
+- **Open pre-registration counts (4b):** htf-trend paper 23/20, +3, CONTINUE
+  (cluster test fails). event-straddle entry-deadline: 0, starts with the FOMC
+  of Dec 9. Entry overshoot: no new event leg. Cross-venue funding-veto
+  capture: NAS-only; 84 at Nov 24 15:55Z, 101 expected by Nov 30 07:55Z, less
+  one if the Nov 26 outage covered the 07:55Z capture; the operator's
+  nas-doctor run confirms it. Runaway-entries shadow test: count not read
+  (`pnpm runaway:shadow-entries` does not load the local env; follow-up).
+  Capital-rule: Dec 7 is the first December retro. htf-trend-live: DRAFTED,
+  not in effect.
+- **Outage Nov 26:** the NAS sources (scout-watch, reconcile, auto-exit-cron)
+  paged stale at 06:50Z, and the HTPC consumer made no decision from 06:01Z to
+  14:42Z (8.7h). Both home hosts stopped inside the same half hour, so the
+  cause is probably a home network or power fault, not the HTPC alone. The
+  stale alert worked: the scout-cycle row carries a page stamp of 13:50Z, which
+  fits a first page at 07:50Z and the 6h re-page. The NAS recovered before
+  12:50Z. No htf-trend episode fell inside the gap.
+- **Steward counterfactuals:** 22 scorable, helped 5 / hurt 11, net −$17.74 if
+  followed. Unchanged.
+- **Benchmarks (cards written 12:55Z, fresh):** HLP buy-hold +$3.06 over 20d;
+  funding-carry card −$0.87 over 30d. Both are noise against the $50 bar.
+- **Two open questions closed:** the rubric score 0 on Nov 28 was the
+  `vol-contraction` kill-gate (1,634 of 2,296 rows that day), not a data fault.
+  The review-ladder worst case of $43.70 on $300 notional is by design: the
+  figure assumes the stop slips the full 10% HL tolerance, and the ledger's
+  r_slip uses the same base.
+- **Calendar:** pruned retail sales Nov 17 and NVIDIA Nov 17. Added FOMC (Jan)
+  Jan 27 2027 19:00Z as a straddle class, marked date unconfirmed (the Fed page
+  lists Jan 26-27 as tentative until the Dec 8-9 meeting), and PCE (Dec data)
+  Jan 28 2027 13:30Z (BEA 2027 schedule). Verified on the official pages: FOMC
+  Dec 8-9, CPI Dec 10 / Jan 13 / Feb 11 / Mar 10, NFP Dec 4 / Jan 8 / Feb 5 /
+  Mar 5, PPI Dec 15 / Jan 14 / Feb 12 / Mar 12, PCE Dec 23 / Feb 25. PCE Nov 25
+  prunes next retro.
+- **Markers:** unchanged, 2 confirmed and 2 proposed. The proposals wait for the
+  operator in the Lanes tab.
+- **No rule changes and no lever verdict moved.** DESK_PROFITABILITY gains no
+  entry this week.
