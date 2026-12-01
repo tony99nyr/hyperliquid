@@ -44,6 +44,7 @@ if [ "$(id -u)" != 0 ] && [ "$FORCE" -eq 0 ]; then
     for pid in $(sh "$SCRIPT_DIR/../../ops/pids-of.sh" "[s]cripts/trader-watch.ts"); do
         uid="$(stat -c %u "/proc/$pid" 2>/dev/null || true)"
         if [ -n "$uid" ] && [ "$uid" != "$(id -u)" ]; then
+            stopped=2
             echo "Cannot signal process $pid (user $(stat -c %U "/proc/$pid" 2>/dev/null)): run stop.sh as that user, or with --force" >&2
         fi
     done
@@ -51,6 +52,8 @@ fi
 
 if [ $stopped -eq 0 ]; then
     echo "Service is not running"
+elif [ $stopped -eq 2 ]; then
+    echo "Service still runs as another user"
 else
     echo "Service stop signalled"
 fi
