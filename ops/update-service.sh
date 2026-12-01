@@ -39,7 +39,7 @@ for pid in $(daemon_pids); do
     uid="$(stat -c %u "/proc/$pid" 2>/dev/null || true)"
     if [ -n "$uid" ] && [ "$uid" != "$(id -u)" ]; then
         echo "$LABEL runs as $(stat -c %U "/proc/$pid" 2>/dev/null) (PID $pid), not as $(id -un)." >&2
-        echo "Stop it first: sudo sh $SERVICE_DIR/stop.sh --force. Then run update.sh again as $(id -un)." >&2
+        echo "Stop it first: sudo sh $SERVICE_DIR/stop.sh. Then run update.sh again as $(id -un)." >&2
         exit 1
     fi
 done
