@@ -55,7 +55,7 @@ pnpm trader-watch --interval 15 --top 30
 ./start.sh      # start the loop, PID-tracked, logs → ./logs/
 ./status.sh     # process liveness + last heartbeat + recent logs
 ./stop.sh       # SIGTERM (finishes the in-flight cycle, then exits)
-./update.sh     # stop → git pull → build → start
+./update.sh     # git pull → build → stop → start (ops/update-service.sh)
 ./watchdog.sh   # cron-friendly: restart if down (+ optional Healthchecks ping)
 ```
 
@@ -115,7 +115,7 @@ export PATH=/volume1/home/admin/.local/node/bin:$PATH
 ```
 
 **pnpm**: not pinned — whichever `pnpm` is on PATH runs under Node 24 (its
-`#!/usr/bin/env node` finds the pinned Node first). `update.sh` checks `pnpm -v`
+`#!/usr/bin/env node` finds the pinned Node first). `update.sh` runs `build.sh`, which checks pnpm,
 before stopping the service. If pnpm goes missing, reinstall it with the Node 24
 PATH exported (`npm i -g pnpm`) — that lands in the versioned Node folder, so
 redo it after each Node upgrade.

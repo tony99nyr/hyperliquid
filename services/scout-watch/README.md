@@ -109,7 +109,7 @@ this service) start with Windows. On native Linux, `enable-linger` alone suffice
 ./start.sh        # start (writes scout-watch.pid, logs to logs/)
 ./status.sh       # PID + last tick + recent logs
 ./stop.sh         # graceful SIGTERM
-./update.sh       # stop → git pull → install → start
+./update.sh       # git pull → install → stop → start (ops/update-service.sh)
 # keep-alive: crontab → */3 * * * * cd <this dir> && /bin/sh watchdog.sh >> logs/watchdog.log 2>&1
 ```
 

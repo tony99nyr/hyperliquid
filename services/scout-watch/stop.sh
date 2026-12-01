@@ -38,6 +38,17 @@ if [ "$FORCE" -eq 1 ]; then
     done
 fi
 
+# A process of another user ignores the signal of this user: name it, so the
+# output does not read as "not running".
+if [ "$(id -u)" != 0 ] && [ "$FORCE" -eq 0 ]; then
+    for pid in $(sh "$SCRIPT_DIR/../../ops/pids-of.sh" "[s]cripts/scout-watch.ts"); do
+        uid="$(stat -c %u "/proc/$pid" 2>/dev/null || true)"
+        if [ -n "$uid" ] && [ "$uid" != "$(id -u)" ]; then
+            echo "Cannot signal process $pid (user $(stat -c %U "/proc/$pid" 2>/dev/null)): run stop.sh as that user, or with --force" >&2
+        fi
+    done
+fi
+
 if [ $stopped -eq 0 ]; then
     echo "Service is not running"
 else

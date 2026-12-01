@@ -21,7 +21,7 @@ Outbound-only — opens no listening port.
 ./stop.sh       # SIGTERM (clean stop); -f/--force escalates to sudo kill -9
 ./status.sh     # PID liveness + last "processed" line + recent logs
 ./watchdog.sh   # cron-friendly: restart if down (+ optional Healthchecks ping)
-./update.sh     # stop → git pull → build → start
+./update.sh     # git pull → build → stop → start (ops/update-service.sh)
 ```
 
 Quick sanity check before supervising it: `pnpm research-trader-worker --once`
