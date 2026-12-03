@@ -15,7 +15,7 @@ import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
 import { fetchMetaAndAssetCtxs, fetchClearinghouseState } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
 import { createLadder } from './ladder-service';
-import { detectRunaway, buildRunawayLadderPlan, runawayAlertMessage } from './runaway-alert-business-logic';
+import { detectRunaway, buildRunawayLadderPlan, runawayAlertMessage, isCurrentVehicle } from './runaway-alert-business-logic';
 import { clampDraftExpiryForEvents } from '@/lib/skills/event-calendar-business-logic';
 import { sendDiscord, isDiscordConfigured } from '@/lib/infrastructure/notify/discord-notify';
 import { validateEnv } from '@/lib/env/env';
@@ -62,8 +62,15 @@ async function openPositionCoins(): Promise<Set<string>> {
  *   2. ANY current draft/armed live ladder whose rungs touch the coin — the operator
  *      (or the panel) already has a vehicle; a second mechanical one is clutter at best
  *      and a vetoed-shape resurrection at worst.
+ *      A ladder past its expiry is not a vehicle: a draft never moves to 'expired'
+ *      (only an armed ladder does), so an ignored draft would block the lane forever.
  *  FAIL-CLOSED: a read error throws into the per-coin catch (skip, no spray). */
-async function alreadyDrafted(coin: string, sinceMs: number): Promise<boolean> {
+interface VehicleRungRow {
+  coin?: string;
+  ladders: { expires_at: string | null };
+}
+
+async function alreadyDrafted(coin: string, sinceMs: number, nowMs: number): Promise<boolean> {
   const db = getServiceRoleClient();
   const { data, error } = await db
     .from('ladders')
@@ -75,13 +82,12 @@ async function alreadyDrafted(coin: string, sinceMs: number): Promise<boolean> {
   if ((data?.length ?? 0) > 0) return true;
   const { data: rungRows, error: rungErr } = await db
     .from('ladder_rungs')
-    .select('ladder_id, ladders!inner(status, archived_at)')
+    .select('ladder_id, ladders!inner(status, archived_at, expires_at)')
     .eq('coin', coin)
     .in('ladders.status', ['draft', 'armed'])
-    .is('ladders.archived_at', null)
-    .limit(1);
+    .is('ladders.archived_at', null);
   if (rungErr) throw new Error(`runaway vehicle-check read failed: ${rungErr.message}`);
-  return (rungRows?.length ?? 0) > 0;
+  return ((rungRows ?? []) as unknown as VehicleRungRow[]).some((r) => isCurrentVehicle(r.ladders.expires_at, nowMs));
 }
 
 /** Run one runaway-alert cycle. READ-heavy + DRAFT writes only; never arms or fires. */
@@ -118,12 +124,18 @@ export async function runRunawayAlertCycle(
       const db = getServiceRoleClient();
       const { data: rungRows, error } = await db
         .from('ladder_rungs')
-        .select('coin, ladders!inner(status, archived_at)')
+        .select('coin, ladders!inner(status, archived_at, expires_at)')
         .in('coin', DEFAULT_COINS)
         .in('ladders.status', ['draft', 'armed'])
         .is('ladders.archived_at', null);
       if (error) throw new Error(`correlated-book read failed: ${error.message}`);
-      const majorsWithVehicles = new Set((rungRows ?? []).map((r) => String((r as { coin: string }).coin).toUpperCase()));
+      // Two expired drafts held this cap from 2026-11-30 and blocked every draft of
+      // the 2026-12-03 sell-off: count only a ladder that has not passed its expiry.
+      const majorsWithVehicles = new Set(
+        ((rungRows ?? []) as unknown as VehicleRungRow[])
+          .filter((r) => isCurrentVehicle(r.ladders.expires_at, now))
+          .map((r) => String(r.coin).toUpperCase()),
+      );
       if (majorsWithVehicles.size >= MAX_MAJORS_WITH_VEHICLES) {
         return {
           scanned, candidates: hits.length, drafted: [], skippedDedup: [], skippedPositioned: [],
@@ -146,7 +158,7 @@ export async function runRunawayAlertCycle(
       continue;
     }
     try {
-      if (await alreadyDrafted(hit.coin, now - DEDUP_WINDOW_MS)) {
+      if (await alreadyDrafted(hit.coin, now - DEDUP_WINDOW_MS, now)) {
         skippedDedup.push(hit.coin);
         continue;
       }

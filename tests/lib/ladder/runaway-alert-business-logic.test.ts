@@ -5,6 +5,7 @@ import {
   buildRunawayLadderPlan,
   runawayAlertMessage,
   RUNAWAY_MOVE_THRESHOLD,
+  isCurrentVehicle,
 } from '@/lib/ladder/runaway-alert-business-logic';
 import { validateLadderForArm, resolveArmRung } from '@/lib/ladder/ladder-arm-business-logic';
 import type { LadderRung } from '@/lib/ladder/ladder-types';
@@ -130,5 +131,19 @@ describe('runawayAlertMessage', () => {
     expect(msg).toContain(stopPx.toFixed(4));
     expect(msg).toMatch(/arm in the cockpit/i);
     expect(msg).toContain('abcdef12');
+  });
+});
+
+describe('isCurrentVehicle', () => {
+  const now = Date.parse('2026-12-03T09:00:00Z');
+  it('does not count a ladder past its expiry (the stale drafts of 2026-11-30)', () => {
+    expect(isCurrentVehicle('2026-11-30T13:40:00Z', now)).toBe(false);
+    expect(isCurrentVehicle('2026-12-03T09:00:00Z', now)).toBe(false);
+  });
+  it('counts a ladder that has not expired, has no expiry, or has an unreadable expiry', () => {
+    expect(isCurrentVehicle('2026-12-04T00:00:00Z', now)).toBe(true);
+    expect(isCurrentVehicle(null, now)).toBe(true);
+    expect(isCurrentVehicle(undefined, now)).toBe(true);
+    expect(isCurrentVehicle('not a date', now)).toBe(true);
   });
 });

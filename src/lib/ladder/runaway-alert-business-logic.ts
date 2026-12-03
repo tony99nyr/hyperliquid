@@ -45,6 +45,17 @@ export function detectRunaway(inp: RunawayDetectInput, threshold: number = RUNAW
   return { coin: inp.coin.toUpperCase(), side: move > 0 ? 'long' : 'short', movePct24h: move, mark: inp.mark };
 }
 
+/**
+ * PURE. Does a draft or armed ladder still count as a vehicle on its coin? A ladder
+ * past its expiry does not: a draft never moves to 'expired', so its status alone
+ * says nothing. A ladder without an expiry, or with an unreadable one, counts.
+ */
+export function isCurrentVehicle(expiresAtIso: string | null | undefined, now: number): boolean {
+  if (!expiresAtIso) return true;
+  const at = Date.parse(expiresAtIso);
+  return !Number.isFinite(at) || at > now;
+}
+
 export interface RunawayPlanOpts {
   riskUsd?: number; // default 10 — the momentum catalyst warrants more than the fade's 2.5, still low
   leverage?: number; // default 3
