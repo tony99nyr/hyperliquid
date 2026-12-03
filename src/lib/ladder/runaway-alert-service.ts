@@ -65,6 +65,11 @@ async function openPositionCoins(): Promise<Set<string>> {
  *      A ladder past its expiry is not a vehicle: a draft never moves to 'expired'
  *      (only an armed ladder does), so an ignored draft would block the lane forever.
  *  FAIL-CLOSED: a read error throws into the per-coin catch (skip, no spray). */
+/** The database form of isCurrentVehicle, so expired rows cannot fill the row limit. */
+function currentVehicleFilter(nowMs: number): string {
+  return `expires_at.is.null,expires_at.gt.${new Date(nowMs).toISOString()}`;
+}
+
 interface VehicleRungRow {
   coin?: string;
   ladders: { expires_at: string | null };
@@ -85,7 +90,9 @@ async function alreadyDrafted(coin: string, sinceMs: number, nowMs: number): Pro
     .select('ladder_id, ladders!inner(status, archived_at, expires_at)')
     .eq('coin', coin)
     .in('ladders.status', ['draft', 'armed'])
-    .is('ladders.archived_at', null);
+    .is('ladders.archived_at', null)
+    .or(currentVehicleFilter(nowMs), { referencedTable: 'ladders' })
+    .limit(1);
   if (rungErr) throw new Error(`runaway vehicle-check read failed: ${rungErr.message}`);
   return ((rungRows ?? []) as unknown as VehicleRungRow[]).some((r) => isCurrentVehicle(r.ladders.expires_at, nowMs));
 }
@@ -119,6 +126,7 @@ export async function runRunawayAlertCycle(
   // Correlated-book gate: count DISTINCT majors that already carry a current
   // draft/armed ladder — at the cap, skip drafting entirely (fail-CLOSED on a read
   // error: not drafting is the cheap failure). One query, only when hits exist.
+  let majorsWithVehicles = new Set<string>();
   if (hits.length > 0) {
     try {
       const db = getServiceRoleClient();
@@ -127,11 +135,12 @@ export async function runRunawayAlertCycle(
         .select('coin, ladders!inner(status, archived_at, expires_at)')
         .in('coin', DEFAULT_COINS)
         .in('ladders.status', ['draft', 'armed'])
-        .is('ladders.archived_at', null);
+        .is('ladders.archived_at', null)
+        .or(currentVehicleFilter(now), { referencedTable: 'ladders' });
       if (error) throw new Error(`correlated-book read failed: ${error.message}`);
       // Two expired drafts held this cap from 2026-11-30 and blocked every draft of
       // the 2026-12-03 sell-off: count only a ladder that has not passed its expiry.
-      const majorsWithVehicles = new Set(
+      majorsWithVehicles = new Set(
         ((rungRows ?? []) as unknown as VehicleRungRow[])
           .filter((r) => isCurrentVehicle(r.ladders.expires_at, now))
           .map((r) => String(r.coin).toUpperCase()),
@@ -150,6 +159,11 @@ export async function runRunawayAlertCycle(
 
   for (const hit of hits) {
     if (drafted.length >= MAX_DRAFTS_PER_CYCLE) {
+      cappedOut += 1;
+      continue;
+    }
+    // A draft of this cycle counts toward the cap for the next hit.
+    if (majorsWithVehicles.size >= MAX_MAJORS_WITH_VEHICLES && !majorsWithVehicles.has(hit.coin)) {
       cappedOut += 1;
       continue;
     }
@@ -172,6 +186,7 @@ export async function runRunawayAlertCycle(
       }
       const ladderId = await createLadder(buildRunawayLadderPlan(hit, { now, expiryHours: (clampedExpiry - now) / 3_600_000 }));
       drafted.push({ coin: hit.coin, side: hit.side, movePct: hit.movePct24h, ladderId });
+      majorsWithVehicles.add(hit.coin);
       if (isDiscordConfigured()) {
         // The ping IS this lane's product — a draft nobody hears about is a silent
         // failure, so a false/broken send gets logged (it lands in the cron response too).
