@@ -54,6 +54,16 @@ async function openPositionCoins(): Promise<Set<string>> {
   }
 }
 
+/** The database form of isCurrentVehicle, so expired rows cannot fill the row limit. */
+function currentVehicleFilter(nowMs: number): string {
+  return `expires_at.is.null,expires_at.gt.${new Date(nowMs).toISOString()}`;
+}
+
+interface VehicleRungRow {
+  coin?: string;
+  ladders: { expires_at: string | null };
+}
+
 /** Does this coin already have a VEHICLE? Two checks (first firing's lesson, 08-20: the
  *  drafter re-created a panel-VETOED HYPE geometry because it only looked for its own
  *  titles while a panel-approved HYPE draft sat right there):
@@ -65,16 +75,6 @@ async function openPositionCoins(): Promise<Set<string>> {
  *      A ladder past its expiry is not a vehicle: a draft never moves to 'expired'
  *      (only an armed ladder does), so an ignored draft would block the lane forever.
  *  FAIL-CLOSED: a read error throws into the per-coin catch (skip, no spray). */
-/** The database form of isCurrentVehicle, so expired rows cannot fill the row limit. */
-function currentVehicleFilter(nowMs: number): string {
-  return `expires_at.is.null,expires_at.gt.${new Date(nowMs).toISOString()}`;
-}
-
-interface VehicleRungRow {
-  coin?: string;
-  ladders: { expires_at: string | null };
-}
-
 async function alreadyDrafted(coin: string, sinceMs: number, nowMs: number): Promise<boolean> {
   const db = getServiceRoleClient();
   const { data, error } = await db
