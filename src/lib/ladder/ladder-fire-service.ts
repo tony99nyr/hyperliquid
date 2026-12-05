@@ -259,7 +259,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       if (unreadableHeld.length > 0) return skip(`cannot-verify-heat: unreadable stop row for ${unreadableHeld.join(', ')}`);
       if (tailLane) {
         // TAIL LANE: its own heat, campaign and size limits (tail-lane-business-logic).
-        const reason = await tailLaneEntrySkip({ ladder, rung, lane: tailLane, markPx, equityUsd: equity, positions: ch.positions, stops, mids, now });
+        const reason = await tailLaneEntrySkip({ address, ladder, rung, lane: tailLane, markPx, equityUsd: equity, positions: ch.positions, stops, mids, now });
         if (reason) {
           await writeAnalysisLog({ sessionId: (await getActiveSession())?.id ?? '', source: 'ladder-fire', severity: 'warn', message: `TAIL LANE GATE: skipped ${coin} ${rung.action}: ${reason}` }).catch(() => {});
           return skip(reason);
@@ -505,7 +505,8 @@ async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionI
     return skip('no-fill');
   }
   filledSize = fill.sz;
-  // stopPx is audit-only: the planned stop the expectancy report measures gap-past-stop against.
+  // stopPx is the planned stop. The expectancy report measures gap-past-stop against it, and
+  // the tail lane gate compares the resting stop of an add with the stopPx of the open.
   const orderDetail = { entryOid: fill.hlOrderId == null ? null : Number(fill.hlOrderId), stopOid: null as number | null, tpOid: null as number | null, stopPx: proposal.stopPx,
     // Tail-campaign opens only: the equity that an add measures the campaign loss against.
     ...(tailFire?.startEquityUsd != null ? { campaignStartEquityUsd: tailFire.startEquityUsd } : {}) };
@@ -533,9 +534,9 @@ async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionI
   // stopped; a transient telemetry/Supabase failure here must NOT flatten a good position.
   const detailJson = JSON.stringify(orderDetail);
   await markFireOutcome(fireId, 'filled', detailJson).catch(async () => {
-    // A tail open keeps its starting equity in this detail: try once more, then page.
+    // A tail open keeps its starting equity and planned stop in this detail: try once more, then page.
     if (tailFire?.startEquityUsd == null) return;
-    await markFireOutcome(fireId, 'filled', detailJson).catch(() => alert(sessionId, `Tail ladder ${ladder.id.slice(0, 8)}: the open filled and its stop rests, but the starting equity was not recorded. Its adds will not fire.`));
+    await markFireOutcome(fireId, 'filled', detailJson).catch(() => alert(sessionId, `Tail ladder ${ladder.id.slice(0, 8)}: the open filled and its stop rests, but its fire detail (starting equity, planned stop) was not recorded. Its adds will not fire.`));
   });
   await setRungStatus(rung.id, 'fired').catch(() => {});
   // OCO one-cancels-other: this leg committed → auto-disarm its straddle sibling(s) so a

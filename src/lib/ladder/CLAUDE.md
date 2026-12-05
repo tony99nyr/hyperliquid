@@ -95,7 +95,11 @@ auto-disarms. **Do not reorder, weaken, or short-circuit these.**
      another lane through it. Every tail check fails closed before the claim. A tail open
      writes `campaignStartEquityUsd` into its fire detail; an add reads it back. An add also
      reads the open's planned `stopPx` from that detail and waits (`tail-add-stop-not-moved`)
-     until the resting stop is tighter by 0.05% or more.
+     until the resting stop is tighter by 0.05% or more. The campaign loss cap of an add
+     uses the lower of the account equity and (starting equity + the position's open profit
+     + the losing HL fills of the coin since the open, `tailRealisedLossUsd`), so gains in
+     another lane never widen it and no profit offsets a loss. The fills read is uncached
+     (`fetchAllFills`); an errored, truncated or incomplete read skips with the rung pending.
    - 5d. **Stop-move reads (live `stop_move` only):** before the claim the fire path checks that the coin's position and resting stop read. A failed read, or an incomplete HL order row, skips `cannot-read-stop-move-state` with the rung pending, so the next tick retries, and pages `STOP MOVE BLOCKED` once per rung per 30 min. `fireStopMove` reads both again after the claim and acts on that fresh read.
    - 5e. **Tail lane claim (tail `open` only):** just before the rung claim, `claimTailOpen`
      inserts the unique key `tail-open:<15m bucket>` into `ladder_fires` (status `failed`, a

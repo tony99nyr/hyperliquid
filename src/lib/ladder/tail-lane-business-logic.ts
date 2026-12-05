@@ -167,11 +167,14 @@ export interface TailEntryGateInput {
   campaignStartEquityUsd: number | null;
   /** The planned stop recorded when this ladder's open fired. Needed for an add. */
   openStopPx: number | null;
+  /** An add: the campaign's realised losses since its open fired, zero or negative
+   *  (`tailRealisedLossUsd`). Null when the fills did not read in full. */
+  campaignRealisedLossUsd: number | null;
   /** An open: another armed tail ladder whose open already fired (its campaign may be
    *  live, and its adds could act on this ladder's position). */
   otherCampaignLadderId: string | null;
-  /** An add: the position's unrealised profit, and the add's worst case in the HOUSE
-   *  model. The fire path applies `addRiskCoveredByProfit` to them AFTER the claim, where
+  /** An add: the position's unrealised profit (it also bounds the campaign loss cap), and
+   *  the add's worst case in the HOUSE model. The fire path applies `addRiskCoveredByProfit` to them AFTER the claim, where
    *  a refusal ends the rung. The gate applies it first, so an uncovered add stays pending. */
   positionUpnlUsd: number | null;
   houseAddRiskUsd: number | null;
@@ -205,20 +208,28 @@ export function tailEntrySkip(input: TailEntryGateInput): string | null {
     if (!positive(start)) return 'cannot-verify-tail-campaign: no starting equity on the open fire';
     if (own.length !== 1 || own[0].side !== lane.side) return 'cannot-verify-tail-campaign: no position of the campaign side';
     if (own[0].unstoppedSz > 1e-9) return 'tail-add-unstopped (the position is not fully covered by a resting stop)';
-    // The stop moves before each add. Gains in another lane raise the equity, so the loss
-    // cap below alone could pass an add with the first stop still resting.
+    // An add needs a resting stop tighter than the OPEN's planned stop (every add compares
+    // with the open's stop, not with the stop at the add before it).
     const openStop = input.openStopPx;
     const resting = own[0].stopPx;
     if (!positive(openStop) || !positive(resting)) return 'cannot-verify-tail-campaign: no stop on the open fire or on the position';
     const moved = lane.side === 'long' ? resting - openStop : openStop - resting;
     if (!(moved >= TAIL_LANE.minStopMoveFrac * openStop)) return `tail-add-stop-not-moved (the resting stop ${resting} is not tighter than the open's stop ${openStop}: move the stop first)`;
-    // Equity if the whole position and this add stop out now, against the starting equity.
-    const lossFromStart = start - (equityUsd - tailPositionHeatUsd(own[0]) - rungLoss);
-    const cap = TAIL_LANE.campaignLossFrac * start;
-    if (!(lossFromStart <= cap)) return `tail-campaign-loss-over-cap (${usd(lossFromStart)} > ${usd(cap)} against the starting ${usd(start)}: move the stop first)`;
-    if (input.houseAddRiskUsd == null || input.positionUpnlUsd == null || !addRiskCoveredByProfit(input.houseAddRiskUsd, input.positionUpnlUsd)) {
+    const upnl = input.positionUpnlUsd;
+    if (input.houseAddRiskUsd == null || upnl == null || !Number.isFinite(upnl) || !addRiskCoveredByProfit(input.houseAddRiskUsd, upnl)) {
       return 'tail-add-not-covered (open profit does not cover the add in the house model)';
     }
+    // The campaign's equity if the whole position and this add stop out now, against the
+    // starting equity. Only the campaign's own result counts: gains in another lane raise
+    // the account equity and must not widen the cap. Each losing fill of the campaign (a
+    // stopped-out add, a losing reduce, the fees) counts in full. A realised profit never
+    // counts and never offsets a loss, which errs on the safe side.
+    const realisedLoss = input.campaignRealisedLossUsd;
+    if (realisedLoss == null || !(realisedLoss <= 0)) return 'cannot-verify-tail-campaign: the fills of the campaign did not read';
+    const campaignEquity = Math.min(equityUsd, start + upnl + realisedLoss);
+    const lossFromStart = start - (campaignEquity - tailPositionHeatUsd(own[0]) - rungLoss);
+    const cap = TAIL_LANE.campaignLossFrac * start;
+    if (!(lossFromStart <= cap)) return `tail-campaign-loss-over-cap (${usd(lossFromStart)} > ${usd(cap)} against the starting ${usd(start)}: move the stop first)`;
   }
 
   let heat = rungLoss;
@@ -235,6 +246,23 @@ export function tailEntrySkip(input: TailEntryGateInput): string | null {
   const grossCap = TAIL_LANE.maxGrossLeverage * equityUsd;
   if (!(gross <= grossCap)) return `tail-gross-over-cap (${usd(gross)} > ${usd(grossCap)})`;
   return null;
+}
+
+/** The realised losses of one coin over `fills`: the sum of every fill whose closed P&L
+ *  less its fee is negative. Zero or negative. A winning fill adds nothing, so a profit
+ *  (also one from before the campaign) never hides a loss. Null when a fill of the coin has
+ *  no readable closed P&L or fee: HL sends both on every fill, an open included. Null also
+ *  when no fill of the coin is present: a live campaign has the fill of its open at least,
+ *  so an empty list is a failed read. */
+export function tailRealisedLossUsd(fills: ReadonlyArray<{ coin: string; closedPnl: number | null; fee: number | null }>, coin: string): number | null {
+  const own = fills.filter((fill) => fill.coin.toUpperCase() === coin.toUpperCase());
+  if (own.length === 0) return null;
+  let loss = 0;
+  for (const fill of own) {
+    if (fill.closedPnl == null || fill.fee == null || !Number.isFinite(fill.closedPnl) || !Number.isFinite(fill.fee)) return null;
+    loss += Math.min(0, fill.closedPnl - fill.fee);
+  }
+  return loss;
 }
 
 /** One positive number of a fire detail (a JSON object), or null. */

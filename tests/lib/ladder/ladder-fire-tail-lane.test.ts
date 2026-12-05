@@ -50,7 +50,7 @@ vi.mock('@/lib/ladder/ladder-service', () => ({
   releaseOcoClaim: (...a: unknown[]) => releaseOcoClaim(...a),
 }));
 vi.mock('@/lib/cockpit/session-service', () => ({ getActiveSession: (...a: unknown[]) => getActiveSession(...a), openSession: (...a: unknown[]) => openSession(...a) }));
-vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchAllMids: (...a: unknown[]) => fetchAllMids(...a), fetchClearinghouseState: (...a: unknown[]) => fetchClearinghouseState(...a) }));
+vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchAllMids: (...a: unknown[]) => fetchAllMids(...a), fetchClearinghouseState: (...a: unknown[]) => fetchClearinghouseState(...a), fetchAllFills: (...a: unknown[]) => fetchAllFills(...a), HL_FILLS_PAGE_CAP: 2000 }));
 vi.mock('@/lib/trading/fill-source', () => ({ executeIntent: (...a: unknown[]) => executeIntent(...a) }));
 vi.mock('@/lib/trading/stop-order-service', () => ({
   placeBracketOnHl: (...a: unknown[]) => placeBracketOnHl(...a),
@@ -71,6 +71,7 @@ vi.mock('@/lib/env/env', () => ({ validateEnv: () => ({ HL_NETWORK: 'mainnet' })
 vi.mock('@/lib/cockpit/analysis-log-service', () => ({ writeAnalysisLog: (...a: unknown[]) => writeAnalysisLog(...a) }));
 const listLaddersWithRungs = vi.fn();
 const outcomeFires = vi.fn();
+const fetchAllFills = vi.fn();
 vi.mock('@/lib/ladder/ladder-crud-service', () => ({ listLaddersWithRungs: (...a: unknown[]) => listLaddersWithRungs(...a) }));
 vi.mock('@/lib/ladder/ladder-outcome-service', () => ({ outcomeFires: (...a: unknown[]) => outcomeFires(...a) }));
 const prevClaim = vi.fn();
@@ -255,6 +256,8 @@ describe('performLadderRungFire: tail lane add', () => {
   const addRung = rung({ action: 'add', triggerPx: 54_000, riskUsd: 15, stopFrac: 0.037 });
   const fired = rung({ id: 'o1', status: 'fired' });
   const position = { coin: 'BTC', side: 'long', size: 0.026, entryPx: 50_000, leverage: 3, unrealizedPnl: 104 };
+  const fills = (rows: Array<{ coin: string; time: number; closedPnl: number | null; fee: number | null }>) => ({ address: '0xabc', fills: rows, fetchedAt: NOW, stale: false, truncated: false });
+  const openFill = { coin: 'BTC', time: NOW - 1, closedPnl: 0, fee: 0.6 };
   const stopAt = (px: number) => ({ stops: { BTC: { oid: 1, triggerPx: px, sz: 0.026, covers: { A: { coveredSz: 0.026, widestTriggerPx: px, isPositionTpsl: false } } } }, unreadableCoins: [] });
 
   beforeEach(() => {
@@ -266,6 +269,31 @@ describe('performLadderRungFire: tail lane add', () => {
     outcomeFires.mockResolvedValue([{ ladderId: 'L1', rungId: 'o1', status: 'filled', detail: JSON.stringify({ stopPx: 48_500, campaignStartEquityUsd: 1000 }), firedAt: NOW - 1 }]);
     loadPosition.mockResolvedValue({ coin: 'BTC', side: 'long', sz: 0.026, avgEntryPx: 50_000, realizedPnlUsd: 0, feesPaidUsd: 0 });
     executeIntent.mockResolvedValue({ sz: 0.0075, avgPx: 54_000, px: 54_000 });
+    fetchAllFills.mockResolvedValue(fills([openFill]));
+  });
+
+  it('counts a realised loss of the campaign that gains in another lane hide', async () => {
+    checkCircuitBreaker.mockResolvedValue(breaker(1400, 1000));
+    // An add stopped out at -80. A profit taken just before the open does not offset it.
+    fetchAllFills.mockResolvedValue(fills([{ coin: 'BTC', time: NOW - 1, closedPnl: -80, fee: 1 }, { coin: 'BTC', time: NOW - 60_000, closedPnl: 900, fee: 1 }]));
+    expect((await fire()).skipped).toMatch(/tail-campaign-loss-over-cap/);
+    expect(fetchAllFills).toHaveBeenLastCalledWith('0xabc', { sinceMs: NOW - 1 - 5 * 60_000 });
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('refuses an add when the fills of the campaign do not read in full', async () => {
+    fetchAllFills.mockResolvedValue({ ...fills([]), truncated: true, error: 'HL 502' });
+    expect((await fire()).skipped).toMatch(/cannot-verify-heat: tail lane gate: the fills did not read in full \(HL 502\)/);
+    fetchAllFills.mockResolvedValue({ ...fills([]), truncated: true });
+    expect((await fire()).skipped).toMatch(/the fills did not read in full \(truncated\)/);
+    fetchAllFills.mockResolvedValue(fills([{ coin: 'BTC', time: NOW - 1, closedPnl: null, fee: 1 }]));
+    expect((await fire()).skipped).toMatch(/cannot-verify-tail-campaign: the fills/);
+    // An empty answer has no fill of the open: a failed read, not a campaign with no loss.
+    fetchAllFills.mockResolvedValue(fills([]));
+    expect((await fire()).skipped).toMatch(/cannot-verify-tail-campaign: the fills/);
+    fetchAllFills.mockResolvedValue(fills(Array.from({ length: 1000 }, () => openFill)));
+    expect((await fire()).skipped).toMatch(/too many fills to read in one page/);
+    expect(claimRungFire).not.toHaveBeenCalled();
   });
 
   it('fires an add after the stop moved', async () => {
@@ -373,6 +401,6 @@ describe('performLadderRungFire: tail lane round-1 review fixes', () => {
     const res = await fire();
     expect(res.fired).toBe(true);
     expect(markFireOutcome).toHaveBeenCalledTimes(2);
-    expect(writeAnalysisLog).toHaveBeenCalledWith(expect.objectContaining({ severity: 'danger', message: expect.stringMatching(/starting equity was not recorded/) }));
+    expect(writeAnalysisLog).toHaveBeenCalledWith(expect.objectContaining({ severity: 'danger', message: expect.stringMatching(/fire detail \(starting equity, planned stop\) was not recorded/) }));
   });
 });

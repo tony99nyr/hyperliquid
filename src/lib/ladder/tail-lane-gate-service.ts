@@ -9,14 +9,14 @@
 
 import 'server-only';
 import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
-import type { HlPosition } from '@/lib/hyperliquid/hyperliquid-info-service';
+import { HL_FILLS_PAGE_CAP, fetchAllFills, type HlPosition } from '@/lib/hyperliquid/hyperliquid-info-service';
 import type { RestingStop } from '@/lib/trading/stop-order-service';
 import { listLaddersWithRungs } from './ladder-crud-service';
 import { outcomeFires } from './ladder-outcome-service';
 import { rungWorstCaseLoss } from './ladder-risk-business-logic';
 import { entryGateClosed, WATCH_CANDLE_MS, type LadderRung, type LadderSide, type LadderWithRungs } from './ladder-types';
 import {
-  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailEntrySkip, tailLaneOf, tailOpenClaimKey,
+  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailEntrySkip, tailLaneOf, tailOpenClaimKey, tailRealisedLossUsd,
   type TailEntry, type TailLane, type TailPosition,
 } from './tail-lane-business-logic';
 
@@ -62,8 +62,26 @@ export function toTailPositions(positions: HlPosition[], stops: Record<string, R
   });
 }
 
+/** The fills window starts this long before the open's fire row (clock difference). A
+ *  fill of the coin from before the campaign can only add a loss, never hide one. */
+const FILLS_MARGIN_MS = 5 * 60_000;
+
+/** The campaign's realised losses since its open fired, or null when a fill row is
+ *  incomplete or the fill of the open is absent. An uncached read of one page. THROWS when the fills do not read in full: a missed
+ *  losing fill would widen the campaign loss cap. */
+async function campaignRealisedLossUsd(address: string, coin: string, openFiredAt: number, now: number): Promise<number | null> {
+  if (!Number.isFinite(openFiredAt) || !(openFiredAt <= now)) throw new Error('tail lane gate: the open fire has no time');
+  const read = await fetchAllFills(address, { sinceMs: openFiredAt - FILLS_MARGIN_MS });
+  // A read of a full page was paged, and the pager can drop fills that share the
+  // millisecond of a page edge. Half a page is the limit, because the pager counts the
+  // fills after it drops duplicate rows. A campaign has a few fills, never hundreds.
+  if (read.fills.length >= HL_FILLS_PAGE_CAP / 2) throw new Error('tail lane gate: too many fills to read in one page');
+  if (read.stale || read.truncated || read.error) throw new Error(`tail lane gate: the fills did not read in full (${read.error ?? 'truncated'})`);
+  return tailRealisedLossUsd(read.fills, coin);
+}
+
 export async function tailLaneEntrySkip(args: {
-  ladder: LadderWithRungs; rung: LadderRung; lane: TailLane; markPx: number; equityUsd: number;
+  address: string; ladder: LadderWithRungs; rung: LadderRung; lane: TailLane; markPx: number; equityUsd: number;
   positions: HlPosition[]; stops: Record<string, RestingStop>; mids: Record<string, number>; now: number;
 }): Promise<string | null> {
   const { ladder, rung, lane, markPx, now } = args;
@@ -95,6 +113,7 @@ export async function tailLaneEntrySkip(args: {
   const entry = tailEntryAtMark(rung, markPx);
   let campaignStartEquityUsd: number | null = null;
   let openStopPx: number | null = null;
+  let realisedLossUsd: number | null = null;
   let positionUpnlUsd: number | null = null;
   let houseAddRiskUsd: number | null = null;
   if (rung.action === 'add') {
@@ -102,6 +121,7 @@ export async function tailLaneEntrySkip(args: {
     const fire = (await outcomeFires([ladder.id])).find((item) => openIds.has(item.rungId) && item.status === 'filled');
     campaignStartEquityUsd = campaignStartEquityOf(fire?.detail ?? null);
     openStopPx = campaignOpenStopOf(fire?.detail ?? null);
+    if (fire) realisedLossUsd = await campaignRealisedLossUsd(args.address, rung.coin, fire.firedAt, now);
     const position = args.positions.find((item) => item.coin.toUpperCase() === rung.coin.toUpperCase());
     if (position && position.unrealizedPnlValid !== false && Number.isFinite(position.unrealizedPnl)) positionUpnlUsd = position.unrealizedPnl;
     // The same figure that fireOpenOrAdd gives to addRiskCoveredByProfit after the claim.
@@ -112,7 +132,7 @@ export async function tailLaneEntrySkip(args: {
     lane, action: rung.action, coin: rung.coin, rung: entry, equityUsd: args.equityUsd,
     positions: toTailPositions(args.positions, args.stops, args.mids), pendingEntries,
     firedAdds: ladder.rungs.filter((item) => item.action === 'add' && item.status === 'fired').length,
-    campaignStartEquityUsd, openStopPx, otherCampaignLadderId, positionUpnlUsd, houseAddRiskUsd,
+    campaignStartEquityUsd, openStopPx, campaignRealisedLossUsd: realisedLossUsd, otherCampaignLadderId, positionUpnlUsd, houseAddRiskUsd,
   });
 }
 

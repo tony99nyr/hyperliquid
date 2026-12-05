@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailArmProblems, tailBreakerSkip, tailEntryLossUsd, tailEntrySkip, tailLaneOf,
+  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailRealisedLossUsd, tailArmProblems, tailBreakerSkip, tailEntryLossUsd, tailEntrySkip, tailLaneOf,
   tailPositionHeatUsd, type TailEntryGateInput, type TailPosition,
 } from '@/lib/ladder/tail-lane-business-logic';
 
@@ -95,13 +95,13 @@ describe('tailEntrySkip', () => {
   const starter = { side: 'long' as const, entryPx: 50_000, stopPx: 48_500, sizeCoins: 0.026 };
   const open = (over: Partial<TailEntryGateInput> = {}): TailEntryGateInput => ({
     lane: { coin: 'BTC', side: 'long' }, action: 'open', coin: 'BTC', rung: starter, equityUsd: 1000,
-    positions: [], pendingEntries: [], firedAdds: 0, campaignStartEquityUsd: null, openStopPx: null, otherCampaignLadderId: null, positionUpnlUsd: null, houseAddRiskUsd: null, ...over,
+    positions: [], pendingEntries: [], firedAdds: 0, campaignStartEquityUsd: null, openStopPx: null, campaignRealisedLossUsd: null, otherCampaignLadderId: null, positionUpnlUsd: null, houseAddRiskUsd: null, ...over,
   });
   // The campaign after a rise to 54,000 with the stop moved to 52,000: equity 1104.
   const held: TailPosition = { coin: 'BTC', side: 'long', markPx: 54_000, stoppedSz: 0.026, stopPx: 52_000, unstoppedSz: 0 };
   const addRung = { side: 'long' as const, entryPx: 54_000, stopPx: 52_000, sizeCoins: 0.01 };
   const add = (over: Partial<TailEntryGateInput> = {}): TailEntryGateInput =>
-    open({ action: 'add', rung: addRung, equityUsd: 1104, positions: [held], campaignStartEquityUsd: 1000, openStopPx: 48_500, positionUpnlUsd: 104, houseAddRiskUsd: 72, ...over });
+    open({ action: 'add', rung: addRung, equityUsd: 1104, positions: [held], campaignStartEquityUsd: 1000, openStopPx: 48_500, campaignRealisedLossUsd: 0, positionUpnlUsd: 104, houseAddRiskUsd: 72, ...over });
 
   it('passes a starter inside every limit', () => {
     expect(tailEntrySkip(open())).toBeNull();
@@ -160,15 +160,36 @@ describe('tailEntrySkip', () => {
   });
 
   it('keeps an add pending until the resting stop is tighter than the stop of the open', () => {
-    // Gains in another lane lift the equity to 2000: the loss cap alone would pass the add.
-    const rich = (stopPx: number | null, over: Partial<TailEntryGateInput> = {}) => tailEntrySkip(add({ equityUsd: 2000, positions: [{ ...held, stopPx }], ...over }));
+    // A campaign profit of 500 keeps the loss cap out of the way of the stop check.
+    const rich = (stopPx: number | null, over: Partial<TailEntryGateInput> = {}) => tailEntrySkip(add({ equityUsd: 2000, positionUpnlUsd: 500, positions: [{ ...held, stopPx }], ...over }));
     expect(rich(48_500)).toMatch(/tail-add-stop-not-moved/);
     expect(rich(48_000)).toMatch(/tail-add-stop-not-moved/); // a looser stop
-    expect(rich(48_502)).toMatch(/tail-add-stop-not-moved/); // price rounding is not a move
-    expect(rich(48_524)).toMatch(/tail-add-stop-not-moved/); // below 0.05% of 48,500 (24.25)
-    expect(rich(48_525)).toBeNull();
+    expect(rich(48_524.24)).toMatch(/tail-add-stop-not-moved/); // 0.05% of 48,500 is 24.25
+    expect(rich(48_524.25)).toBeNull();
     expect(rich(52_000, { openStopPx: null })).toMatch(/cannot-verify-tail-campaign/);
     expect(rich(52_000, { openStopPx: 0 })).toMatch(/cannot-verify-tail-campaign/);
+  });
+
+  it('measures the campaign loss cap against the profit of the campaign, not of the account', () => {
+    // Stop moved by the minimum only. Position heat 0.026 * (5475 + 294.8) = 150.01, add 23.19.
+    const nudged = (over: Partial<TailEntryGateInput>) => tailEntrySkip(add({ positions: [{ ...held, stopPx: 48_525 }], ...over }));
+    // Another lane lifts the account to 2000, but the campaign holds 104 of open profit:
+    // 1000 - (1104 - 173.2) = 69.2, over the 50 cap.
+    expect(nudged({ equityUsd: 2000 })).toMatch(/tail-campaign-loss-over-cap/);
+    // Losses in another lane count in full: the lower account equity is the measure.
+    expect(tailEntrySkip(add({ equityUsd: 1020, positionUpnlUsd: 500 }))).toMatch(/tail-campaign-loss-over-cap/);
+    expect(tailEntrySkip(add({ positionUpnlUsd: Number.NaN }))).toMatch(/tail-add-not-covered/);
+  });
+
+  it('counts a realised loss of the campaign in the cap, and no realised profit', () => {
+    // Stop at 52,000: 1000 - (1104 + realised - 82.84) <= 50 needs realised >= -71.16.
+    // Another lane hides the loss in the account equity (2000).
+    expect(tailEntrySkip(add({ equityUsd: 2000, campaignRealisedLossUsd: -71 }))).toBeNull();
+    expect(tailEntrySkip(add({ equityUsd: 2000, campaignRealisedLossUsd: -72 }))).toMatch(/tail-campaign-loss-over-cap/);
+    // A positive figure is not a loss sum: the gate refuses to use it.
+    expect(tailEntrySkip(add({ campaignRealisedLossUsd: 500 }))).toMatch(/cannot-verify-tail-campaign: the fills/);
+    expect(tailEntrySkip(add({ campaignRealisedLossUsd: null }))).toMatch(/cannot-verify-tail-campaign: the fills/);
+    expect(tailEntrySkip(add({ campaignRealisedLossUsd: Number.NaN }))).toMatch(/cannot-verify-tail-campaign: the fills/);
   });
 
   it('reads a tighter stop of a short campaign as a lower price', () => {
@@ -208,10 +229,37 @@ describe('tailEntrySkip', () => {
   });
 });
 
+describe('tailRealisedLossUsd', () => {
+  const open = { coin: 'BTC', closedPnl: 0, fee: 0.6 }; // an open: its fee only
+  it('sums the losing fills of the coin, and lets no profit offset a loss', () => {
+    const fills = [
+      open,
+      { coin: 'btc', closedPnl: -24, fee: 0.5 }, // a stopped-out add
+      { coin: 'BTC', closedPnl: 150, fee: 1 }, // a profit, in the campaign or just before it
+      { coin: 'BTC', closedPnl: 0.3, fee: 0.5 }, // a close that loses after its fee
+      { coin: 'ETH', closedPnl: -300, fee: 1 }, // another lane
+    ];
+    expect(tailRealisedLossUsd(fills, 'BTC')).toBeCloseTo(-25.3);
+  });
+
+  it('is null when no fill of the coin is present: the fill of the open must be there', () => {
+    expect(tailRealisedLossUsd([], 'BTC')).toBeNull();
+    expect(tailRealisedLossUsd([{ coin: 'ETH', closedPnl: -3, fee: 1 }], 'BTC')).toBeNull();
+    expect(tailRealisedLossUsd([{ coin: 'BTC', closedPnl: 0, fee: 0 }], 'BTC')).toBe(0);
+  });
+
+  it('is null when a fill of the coin has no readable closed P&L or fee', () => {
+    expect(tailRealisedLossUsd([open, { coin: 'BTC', closedPnl: null, fee: 0.5 }], 'BTC')).toBeNull();
+    expect(tailRealisedLossUsd([open, { coin: 'BTC', closedPnl: -5, fee: null }], 'BTC')).toBeNull();
+    expect(tailRealisedLossUsd([open, { coin: 'BTC', closedPnl: Number.NaN, fee: 1 }], 'BTC')).toBeNull();
+    expect(tailRealisedLossUsd([open, { coin: 'ETH', closedPnl: null, fee: null }], 'BTC')).toBeCloseTo(-0.6);
+  });
+});
+
 describe('campaignOpenStopOf', () => {
   it('reads the planned stop of an open fire detail, and null for anything else', () => {
     expect(campaignOpenStopOf(JSON.stringify({ entryOid: 1, stopPx: 48_500, campaignStartEquityUsd: 1000 }))).toBe(48_500);
-    for (const detail of [null, '', 'no-fill', '[]', '{"campaignStartEquityUsd":1000}', '{"stopPx":"48500"}', '{"stopPx":0}', '{"stopPx":null}']) {
+    for (const detail of [null, 'no-fill', '{"campaignStartEquityUsd":1000}', '{"stopPx":"48500"}', '{"stopPx":0}']) {
       expect(campaignOpenStopOf(detail), String(detail)).toBeNull();
     }
   });

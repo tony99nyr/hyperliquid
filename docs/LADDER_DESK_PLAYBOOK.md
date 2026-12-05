@@ -486,8 +486,16 @@ the panel are not in code: the operator and the desk keep them.
   planned stop of the open fire, and the add waits (`tail-add-stop-not-moved`) until the
   resting stop is tighter by 0.05% or more. The gate then prices the whole position at its
   resting stop. Put the `stop_move` rung before the add. The second add needs no further
-  move in code: the 5% campaign loss cap still limits it. Open profit must also cover the add in the
-  house model (a stop fill 10% of price beyond the stop), or the add waits.
+  move in code: the 5% campaign loss cap still limits it. The cap measures the
+  lower of two figures: the account equity, and the starting equity plus the open profit
+  of the campaign's position less the realised losses of the campaign (each HL fill of the
+  coin since the open that lost after its fee). Gains in another lane do not widen the cap.
+  A banked profit does not count and does not offset a loss. Funding paid is not counted.
+  When the fills do not read in full, the add waits. Open profit must also cover the add
+  in the house model (a stop fill 10% of price beyond the stop), or the add waits.
+- Known gap (task p42): two ticks that overlap can each pass a different add of one
+  campaign before either fill shows, so both adds fire against one cap. Keep the triggers
+  of the two adds apart, so that one 15-minute candle cannot meet both.
 - Other tail ladders may stay armed (a long and a short plan). The first open starts the
   campaign, and no second tail open fires while a BTC, ETH or SOL position is live. Only
   one tail open fires in a 15-minute candle.
