@@ -452,3 +452,65 @@ measured separately (4 windows: 2 paid fires, 2 correct no-fires) and the word
 - **Verify-before-acting rule**: never state or act on a position, book, env value
   or wallet read without reading the source of truth in the same turn (the stale-
   whale, phantom-position and env-wipe incidents are one defect class).
+
+## Tail lane contract (2026-12-05, operator-confirmed)
+
+The tail lane is a separate experiment with its own rules. The operator set the objective:
+the account (about $1,000) is set-aside risk capital, and the goal is a 10x. A total loss is
+acceptable. The capital-protection rules in §5, §5b and "keep size at the floor until 10
+closed trades" do not apply to a tail-lane campaign. They stay in force for every other lane.
+
+Three reviewers wrote this contract (the desk expert, Opus 5.5, gpt-6-astra). All three
+agree on one fact: the desk has **no proven edge**. A 3-year backtest of 779 impulse signals
+was positive in sample and negative out of sample. Without an edge, the chance of a 10x is
+about 7% to 8% at any size. At 5% risk, a 10x takes about 200 to 240 attempts even with an
+edge of +0.3R. The first months measure whether an edge exists. They are not a 10x plan.
+
+**Status: the code does not enforce the lane limits yet. Do not arm a 5% campaign before it
+does.** Until then a tail-lane idea is logged as a shadow trade only.
+
+### Rules
+- **Ledger setup type:** `tail-campaign`.
+- **Coins:** BTC, ETH and SOL only. Gross notional is at most 3x equity.
+- **Size:** the starter risks 5% of current equity, fees and slippage included.
+- **Adds:** at most two. Each add needs a new extreme after a failed pullback, and the
+  campaign must be in profit. The stop moves with each add. The loss against the equity at
+  the start of the campaign stays at or below 5%. Only open profit carries the added risk.
+- **Exits:** no automatic early bank and no fixed target. Trail the stop on closed 4h
+  structure. Hold for at most 14 days. The exchange holds the protective stop.
+- **Selection:** a named catalyst with a timestamp, a clear invalidation level, and
+  continuation after a failed counter-move. Rising open interest is not a requirement.
+- **Events:** no directional position through FOMC or CPI. Event straddles stay at $12 a leg.
+- **One campaign at a time.**
+- **Arming:** the operator arms every ladder. An agent never arms. An agent may disarm or
+  tighten a stop within its existing authority.
+- **Panel:** the 4-skeptic panel runs before each entry and finds defects. Its vote has no
+  authority. Each reviewer states a probability that the trade reaches +2R.
+
+### Lane limits (to be enforced in code)
+- Daily loss halt: 10% of equity.
+- Book heat cap: 10% of marked equity, with pending rungs, fees and slippage counted.
+- Pause for an operator review at $500 equity. No automatic flatten.
+- Stop the lane below $100 equity. No top-up.
+- Review points at $2,000 and $5,000. They change nothing automatically.
+
+### Measurement (pre-registered)
+- Every alert and every eligible setup gets a logged shadow trade, taken or not. The log
+  holds the catalyst time, the trigger time, the decision and the reason.
+- Each campaign records its net R and the stated probability of +2R. Score the
+  probabilities with the Brier score against the base rate.
+- The benchmark is the mechanical impulse breakout with the same exits.
+- **Stop rule:** end the lane at 30 attempts if the mean is below -0.4R, or if the stated
+  probabilities do not beat the base rate.
+- Raise the size above 5% only on ledger evidence of an edge, and only by operator decision.
+- Review at 6 and 12 months. One year cannot prove a modest edge (about +/-0.57R of
+  uncertainty at 60 trades). A 10x reached does not prove skill.
+- Expect one or two winners of 5R or more a year, not one a month: about 3% of attempts
+  reached 5R in the backtest.
+
+### Points where the reviewers disagreed
+- Adds: gpt-6-astra allowed 10% aggregate stop risk. Opus 5.5 found that 10% triples the
+  variance and lowers the eventual odds. The contract uses the 5% cap.
+- Bank: Opus 5.5 would bank 25% at +1.5R. The contract has no bank, because it delays the path.
+- Panel: Opus 5.5 would replace the panel with one base-rate check. The contract keeps it
+  without vote authority.
