@@ -4,8 +4,9 @@
  * The test walks every src/app/api/**\/route.ts file and checks these rules:
  *   1. Route handlers are plain `export async function METHOD(` declarations.
  *   2. A viewer-accepting auth symbol appears only inside a GET handler.
- *   3. Every non-GET handler (except the login route) calls verifyAdminAuth or
- *      verifyCronBearer.
+ *   3. Every non-GET handler (except the login and logout routes) calls
+ *      verifyAdminAuth or verifyCronBearer. The logout route only clears the
+ *      caller's own cookie.
  *   4. The set of GET handlers that accept a viewer equals READ_ENDPOINTS, so a
  *      new viewer-readable endpoint needs a deliberate edit here.
  *   5. Outside the auth module, the page gate, the login route and the HL read
@@ -64,7 +65,7 @@ const VIEWER_SYMBOL_ALLOWED_FILES = [
   'app/api/hl/_guard.ts',
 ];
 
-const UNAUTHENTICATED_NON_GET = ['auth/login'];
+const UNAUTHENTICATED_NON_GET = ['auth/login', 'auth/logout'];
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
 function walk(dir: string, out: string[] = []): string[] {

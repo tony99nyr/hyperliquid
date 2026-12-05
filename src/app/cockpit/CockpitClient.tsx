@@ -50,6 +50,7 @@ import ScoutPanel from './components/ScoutPanel';
 import type { RatingsFreshness } from './components/left-rail/ratings-freshness-helpers';
 import ApprovalPopup from './components/ApprovalPopup';
 import { ReadOnlyProvider } from './read-only-context';
+import ReadOnlyBanner from './components/ReadOnlyBanner';
 
 /** The selectable surfaces — the allow-list for the `?tab=` URL param (junk → 'cockpit'). */
 const TAB_KEYS: readonly ViewKey[] = ['cockpit', 'traders', 'ladders', 'performance', 'lanes', 'scout'];
@@ -173,15 +174,7 @@ export default function CockpitClient({
         feedLive={feedLive}
       />
 
-      {readOnly && (
-        <div
-          role="status"
-          data-testid="read-only-banner"
-          className={css({ paddingX: '14px', paddingY: '6px', fontFamily: 'mono', fontSize: '12px', fontWeight: 'semibold', color: '#e3b341', bg: 'rgba(227,179,65,0.10)', borderBottom: '1px solid rgba(227,179,65,0.35)' })}
-        >
-          READ-ONLY · You can view everything. You cannot place, change or approve anything.
-        </div>
-      )}
+      {readOnly && <ReadOnlyBanner />}
 
       {surface === 'scout' ? (
         // SCOUT surface — the autonomous PAPER scout, deliberately a SEPARATE tab
