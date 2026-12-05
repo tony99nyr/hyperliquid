@@ -490,6 +490,8 @@ the panel are not in code: the operator and the desk keep them.
   one tail open fires in a 15-minute candle.
 - When a campaign ends, disarm its ladder. A tail ladder that is still armed after its open
   fired blocks the open of every other tail ladder.
+- Known gap (task p40): the gate does not check that the stop moved since the open. Gains
+  in another lane can let an add pass with the first stop. Check the stop before an add.
 - The daily halt needs the breaker state in the database. When that read or write fails,
   tail entries wait.
 - The arm preview still shows the house worst case (a stop fill 10% of price beyond the
