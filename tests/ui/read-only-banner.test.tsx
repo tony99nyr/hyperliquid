@@ -33,10 +33,38 @@ describe('ReadOnlyBanner', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('Escape closes the dialog', () => {
+  it('Escape closes the dialog and the focus goes back to the banner', () => {
     render(<ReadOnlyBanner />);
     fireEvent.click(screen.getByTestId('read-only-banner'));
-    fireEvent.keyDown(screen.getByTestId('sign-out-cancel'), { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByTestId('sign-out-cancel'));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('sign-out-dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId('read-only-banner'));
+  });
+
+  it('Tab stays inside the dialog', () => {
+    render(<ReadOnlyBanner />);
+    fireEvent.click(screen.getByTestId('read-only-banner'));
+    const cancel = screen.getByTestId('sign-out-cancel');
+    const confirm = screen.getByTestId('sign-out-confirm');
+    confirm.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(confirm);
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(cancel);
+  });
+
+  it('Escape still closes the dialog after a failed sign-out moved the focus', async () => {
+    fetchMock.mockRejectedValue(new Error('offline'));
+    render(<ReadOnlyBanner />);
+    fireEvent.click(screen.getByTestId('read-only-banner'));
+    fireEvent.click(screen.getByTestId('sign-out-confirm'));
+    await waitFor(() => expect(screen.getByTestId('sign-out-error')).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('sign-out-cancel')));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.queryByTestId('sign-out-dialog')).toBeNull();
   });
 

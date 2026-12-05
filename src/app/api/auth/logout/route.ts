@@ -8,14 +8,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ADMIN_AUTH_COOKIE_CONFIG } from '@/lib/infrastructure/auth/auth';
 
-/** True when a browser says the request came from another site. Absent headers pass (non-browser callers). */
+/**
+ * True when a browser says the request came from another site. Sec-Fetch-Site
+ * decides when the browser sends it. Older browsers send only Origin or Referer, which
+ * must then name the request's own host. A request with none of the three is
+ * not from a browser and passes.
+ */
 function isCrossSite(request: NextRequest): boolean {
   const fetchSite = request.headers.get('sec-fetch-site');
-  if (fetchSite && fetchSite !== 'same-origin') return true;
-  const origin = request.headers.get('origin');
-  if (!origin) return false;
+  if (fetchSite) return fetchSite !== 'same-origin';
+  // A browser that sends no Sec-Fetch-Site still sends Origin or Referer on a POST.
+  const source = request.headers.get('origin') ?? request.headers.get('referer');
+  if (!source) return false;
   try {
-    return new URL(origin).host !== request.headers.get('host');
+    return new URL(source).host !== request.nextUrl.host;
   } catch {
     return true;
   }

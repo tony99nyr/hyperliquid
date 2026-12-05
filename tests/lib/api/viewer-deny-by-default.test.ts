@@ -127,6 +127,20 @@ describe('viewer deny-by-default (static)', () => {
     },
   );
 
+  it('each unauthenticated route exports POST and no other handler', () => {
+    // The checks below skip these files, so a new handler in one of them must fail here.
+    for (const endpoint of UNAUTHENTICATED_NON_GET) {
+      const src = fs.readFileSync(path.join(API, endpoint, 'route.ts'), 'utf8');
+      expect([...handlerBodies(src).keys()], endpoint).toEqual(['POST']);
+    }
+  });
+
+  it('the logout route uses no auth symbol and writes only the cookie', () => {
+    const src = withoutImports(fs.readFileSync(path.join(API, 'auth/logout/route.ts'), 'utf8'));
+    expect(countSymbols(src)).toBe(0);
+    expect(src).not.toMatch(/getServiceRoleClient|executeIntent|supabase/i);
+  });
+
   it('the viewer-readable GET endpoints are exactly READ_ENDPOINTS', () => {
     const readable = routeFiles
       .filter((f) => /\b(verifyReadAuth|guardHlRoute)\(/.test(handlerBodies(fs.readFileSync(f, 'utf8')).get('GET') ?? ''))

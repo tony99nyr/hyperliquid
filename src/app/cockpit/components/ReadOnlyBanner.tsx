@@ -16,11 +16,54 @@ export default function ReadOnlyBanner() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const bannerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
 
+  // Focus: Cancel when the dialog opens, the banner again when it closes.
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
+    else if (wasOpen.current) bannerRef.current?.focus();
+    wasOpen.current = confirming;
   }, [confirming]);
+
+  // A failed sign-out turns the buttons on again: give the focus back to the dialog.
+  useEffect(() => {
+    if (confirming && !busy && error) cancelRef.current?.focus();
+  }, [confirming, busy, error]);
+
+  // Escape closes the dialog and Tab stays inside it, wherever the focus is.
+  useEffect(() => {
+    if (!confirming) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (busy) return;
+        setConfirming(false);
+        setError(null);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
+      if (items.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const inside = active instanceof Node && dialogRef.current?.contains(active);
+      if (e.shiftKey && (!inside || active === first)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || active === last)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [confirming, busy]);
 
   const close = () => {
     if (busy) return;
@@ -47,6 +90,7 @@ export default function ReadOnlyBanner() {
   return (
     <>
       <button
+        ref={bannerRef}
         type="button"
         data-testid="read-only-banner"
         aria-haspopup="dialog"
@@ -63,11 +107,11 @@ export default function ReadOnlyBanner() {
           role="presentation"
           data-testid="sign-out-overlay"
           onClick={(e) => { if (e.target === e.currentTarget) close(); }}
-          onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
           className={css({ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: { base: 'flex-end', md: 'center' }, justifyContent: 'center', padding: { base: '0', md: '16px' } })}
           style={{ background: 'rgba(4,6,10,0.65)', backdropFilter: 'blur(3px)' }}
         >
           <section
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="sign-out-title"
