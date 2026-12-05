@@ -122,7 +122,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const eventPrepAlert = fullTick
       ? await runEventPrepCron(Date.now(), isEventPrepCronEnabled()).catch((e) => ({ pinged: null, error: extractErrorMessage(e) }))
       : throttled;
-    //  - history prune: the daily retention sweep of pnl, health_snapshots and rubric_scores
+    //  - history prune: the daily retention sweep of the history tables (pruneCockpitHistory)
     //    (each full tick of the 03:00 UTC hour; a repeat deletes nothing). It runs last.
     //    Fail-soft: a prune error never fails the tick.
     const historyPrune = fullTick && isDailyPruneWindow(new Date())

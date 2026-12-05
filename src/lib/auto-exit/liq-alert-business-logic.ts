@@ -22,6 +22,10 @@ export const DEFAULT_LIQ_ALERT_CONFIG: LiqAlertConfig = { warnPct: 8, critPct: 4
 
 export const TIER_RANK: Record<LiqTier, number> = { none: 0, warn: 1, critical: 2 };
 
+/** analysis_log source of the one-time "alerts armed" marker row. The service reads it
+ *  with no time window, so the history sweep (history-prune-service) keeps it. */
+export const LIQ_ALERT_ARMED_SOURCE = 'liq-alert-armed';
+
 /** Distance from mark to liquidation as a percent (always ≥ 0), or null if unknown. */
 export function liqDistancePct(markPx: number | null, liqPx: number | null): number | null {
   if (markPx == null || liqPx == null || !(markPx > 0) || !Number.isFinite(liqPx)) return null;

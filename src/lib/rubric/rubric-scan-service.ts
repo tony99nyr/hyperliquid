@@ -130,7 +130,8 @@ export async function runRubricScan(opts: { now: number }): Promise<{ scored: nu
       // Bound growth: drop snapshots older than the retention window (the future
       // momentum/cascade lanes only need recent history). Best-effort.
       const cutoff = new Date(opts.now - SNAPSHOT_RETENTION_MS).toISOString();
-      await client.from('market_snapshots').delete().lt('captured_at', cutoff);
+      const { error: pruneErr } = await client.from('market_snapshots').delete().lt('captured_at', cutoff);
+      if (pruneErr) console.warn(`[rubric-scan] market_snapshots prune failed: ${pruneErr.message}`);
     } catch {
       /* best-effort time series */
     }

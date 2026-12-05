@@ -48,9 +48,9 @@ describe('pruneCockpitHistory', () => {
     ]);
   });
 
-  it('throws on the first failed delete and names the table', async () => {
-    const { client, sweeps } = fakeClient('rubric_scores');
-    await expect(pruneCockpitHistory(client, NOW)).rejects.toThrow('pruneCockpitHistory rubric_scores failed: db down');
-    expect(sweeps.map((sweep) => sweep.table)).toEqual(['pnl', 'health_snapshots', 'rubric_scores']);
+  it('still sweeps every other table when one delete fails, then throws and names the table', async () => {
+    const { client, sweeps } = fakeClient('market_snapshots');
+    await expect(pruneCockpitHistory(client, NOW)).rejects.toThrow('pruneCockpitHistory failed: market_snapshots: db down');
+    expect(sweeps.map((sweep) => sweep.table)).toEqual(['pnl', 'health_snapshots', 'rubric_scores', 'market_snapshots', 'analysis_log', 'position_reviews']);
   });
 });

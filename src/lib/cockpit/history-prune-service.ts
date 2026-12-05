@@ -19,6 +19,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { LIQ_ALERT_ARMED_SOURCE } from '@/lib/auto-exit/liq-alert-business-logic';
 import { getServiceRoleClient } from './supabase-server';
 
 /** pnl snapshots: the Performance equity curve reads 30d — keep double. */
@@ -34,12 +35,11 @@ export const RUBRIC_RETENTION_DAYS = 30;
 export const MARKET_SNAPSHOT_RETENTION_DAYS = 60;
 /** analysis_log: the readers are alert dedup checks of a few hours. */
 export const ANALYSIS_LOG_RETENTION_DAYS = 60;
-/** position_reviews: the cockpit shows the latest review of each position. */
+/** position_reviews: written by the rubric scan; no code reads the table. */
 export const POSITION_REVIEW_RETENTION_DAYS = 60;
 
 /** analysis_log sources that are one-time markers, read with no time window. The sweep
  *  keeps them: without its marker, the liq alert would send its "armed" ping again. */
-export const LIQ_ALERT_ARMED_SOURCE = 'liq-alert-armed';
 export const ANALYSIS_LOG_KEPT_SOURCES: readonly string[] = [LIQ_ALERT_ARMED_SOURCE];
 
 const SWEEPS: ReadonlyArray<{ table: string; column: string; days: number; keepSources?: readonly string[] }> = [
@@ -51,19 +51,23 @@ const SWEEPS: ReadonlyArray<{ table: string; column: string; days: number; keepS
   { table: 'position_reviews', column: 'computed_at', days: POSITION_REVIEW_RETENTION_DAYS },
 ];
 
-/** Delete history rows older than each table's retention window. Throws on the
- * first hard error (callers treat the whole sweep as best-effort). */
+/** Delete history rows older than each table's retention window. It tries every table,
+ * then throws once with every failure (callers treat the whole sweep as best-effort): one
+ * failed table must not stop the others from freeing space. A delete does not lower the
+ * database size that Supabase reports: only `VACUUM FULL <table>` in the SQL editor does. */
 export async function pruneCockpitHistory(
   client: SupabaseClient = getServiceRoleClient(),
   now: number = Date.now(),
 ): Promise<void> {
+  const failures: string[] = [];
   for (const sweep of SWEEPS) {
     const cutoff = new Date(now - sweep.days * 24 * 60 * 60 * 1000).toISOString();
     let query = client.from(sweep.table).delete().lt(sweep.column, cutoff);
     for (const source of sweep.keepSources ?? []) query = query.neq('source', source);
     const { error } = await query;
-    if (error) throw new Error(`pruneCockpitHistory ${sweep.table} failed: ${error.message}`);
+    if (error) failures.push(`${sweep.table}: ${error.message}`);
   }
+  if (failures.length > 0) throw new Error(`pruneCockpitHistory failed: ${failures.join('; ')}`);
 }
 
 /**
