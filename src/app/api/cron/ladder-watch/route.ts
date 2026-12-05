@@ -19,6 +19,7 @@ import { runRunawayAlertCycle } from '@/lib/ladder/runaway-alert-service';
 import { runHtfTrendAlertCycle } from '@/lib/ladder/htf-trend-alert-service';
 import { runReversionAlertCycle } from '@/lib/ladder/reversion-alert-service';
 import { runEventPrepCron } from '@/lib/ladder/event-prep-cron-service';
+import { isDailyPruneWindow, pruneCockpitHistory } from '@/lib/cockpit/history-prune-service';
 import { runTrendAlertCycle } from '@/lib/ladder/trend-alert-service';
 import { runTrendFlipGuard } from '@/lib/ladder/trend-flip-guard-service';
 import { runLadderWatchTick } from '@/lib/ladder/ladder-watch-service';
@@ -121,7 +122,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const eventPrepAlert = fullTick
       ? await runEventPrepCron(Date.now(), isEventPrepCronEnabled()).catch((e) => ({ pinged: null, error: extractErrorMessage(e) }))
       : throttled;
-    return NextResponse.json({ ok: summary.fireErrors === 0, ...summary, fullTick, leaderGuard, expiryAlerts, priceAlerts, scoutHeartbeats, stewardProposals, reversionAlert, trendAlert, runawayAlert, htfTrendAlert, trendFlipGuard, eventPrepAlert });
+    //  - history prune: the daily retention sweep of pnl, health_snapshots and rubric_scores
+    //    (each full tick of the 03:00 UTC hour; a repeat deletes nothing). It runs last.
+    //    Fail-soft: a prune error never fails the tick.
+    const historyPrune = fullTick && isDailyPruneWindow(new Date())
+      ? await pruneCockpitHistory().then(() => ({ pruned: true })).catch((e) => ({ pruned: false, error: extractErrorMessage(e) }))
+      : throttled;
+    return NextResponse.json({ ok: summary.fireErrors === 0, ...summary, fullTick, leaderGuard, expiryAlerts, priceAlerts, scoutHeartbeats, stewardProposals, reversionAlert, trendAlert, runawayAlert, htfTrendAlert, trendFlipGuard, eventPrepAlert, historyPrune });
   } catch (e) {
     await pingHealthcheck(hcUrl, 'fail');
     return NextResponse.json({ ok: false, error: extractErrorMessage(e) }, { status: 500 });

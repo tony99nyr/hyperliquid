@@ -11,8 +11,8 @@
  * Mirrors the existing pruneLeaderActions pattern (leader-watch-service): no
  * `.select()` so deleted rows are never returned (zero egress for the prune
  * itself), fail-soft at the CALLER (a prune error must never break monitoring),
- * clientFactory-injectable for tests. Called from the watch daemon loop roughly
- * once a day — NOT every cycle.
+ * clientFactory-injectable for tests. Called by the production ladder-watch cron about
+ * once a day (isDailyPruneWindow), and by the local watch daemon when it runs.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -47,4 +47,17 @@ export async function pruneCockpitHistory(
     .delete()
     .lt('computed_at', cutoff(RUBRIC_RETENTION_DAYS));
   if (rubricErr) throw new Error(`pruneCockpitHistory rubric_scores failed: ${rubricErr.message}`);
+}
+
+/**
+ * Is this the daily prune window (the hour from 03:00 UTC)? The ladder-watch cron runs
+ * about one full tick in each 10 minutes, and a slow fire pass can push a tick out of its
+ * full-tick slot. A whole hour gives about six tries, so one late tick cannot lose the
+ * day. A repeated sweep is harmless: the delete is idempotent, and a repeat deletes only
+ * the few rows that aged out since the last sweep. The local watch daemon ran it until
+ * it stopped on 2026-11-22, and the tables then grew past the Supabase size quota (seen
+ * 2026-12-05): the production cron owns the sweep now.
+ */
+export function isDailyPruneWindow(now: Date): boolean {
+  return now.getUTCHours() === 3;
 }
