@@ -16,7 +16,7 @@ import { outcomeFires } from './ladder-outcome-service';
 import { rungWorstCaseLoss } from './ladder-risk-business-logic';
 import { entryGateClosed, WATCH_CANDLE_MS, type LadderRung, type LadderSide, type LadderWithRungs } from './ladder-types';
 import {
-  TAIL_LANE, campaignStartEquityOf, tailEntrySkip, tailLaneOf, tailOpenClaimKey,
+  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailEntrySkip, tailLaneOf, tailOpenClaimKey,
   type TailEntry, type TailLane, type TailPosition,
 } from './tail-lane-business-logic';
 
@@ -94,12 +94,14 @@ export async function tailLaneEntrySkip(args: {
 
   const entry = tailEntryAtMark(rung, markPx);
   let campaignStartEquityUsd: number | null = null;
+  let openStopPx: number | null = null;
   let positionUpnlUsd: number | null = null;
   let houseAddRiskUsd: number | null = null;
   if (rung.action === 'add') {
     const openIds = new Set(ladder.rungs.filter((item) => item.action === 'open').map((item) => item.id));
     const fire = (await outcomeFires([ladder.id])).find((item) => openIds.has(item.rungId) && item.status === 'filled');
     campaignStartEquityUsd = campaignStartEquityOf(fire?.detail ?? null);
+    openStopPx = campaignOpenStopOf(fire?.detail ?? null);
     const position = args.positions.find((item) => item.coin.toUpperCase() === rung.coin.toUpperCase());
     if (position && position.unrealizedPnlValid !== false && Number.isFinite(position.unrealizedPnl)) positionUpnlUsd = position.unrealizedPnl;
     // The same figure that fireOpenOrAdd gives to addRiskCoveredByProfit after the claim.
@@ -110,7 +112,7 @@ export async function tailLaneEntrySkip(args: {
     lane, action: rung.action, coin: rung.coin, rung: entry, equityUsd: args.equityUsd,
     positions: toTailPositions(args.positions, args.stops, args.mids), pendingEntries,
     firedAdds: ladder.rungs.filter((item) => item.action === 'add' && item.status === 'fired').length,
-    campaignStartEquityUsd, otherCampaignLadderId, positionUpnlUsd, houseAddRiskUsd,
+    campaignStartEquityUsd, openStopPx, otherCampaignLadderId, positionUpnlUsd, houseAddRiskUsd,
   });
 }
 

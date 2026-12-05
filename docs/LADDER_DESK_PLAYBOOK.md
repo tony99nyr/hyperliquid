@@ -482,16 +482,17 @@ the panel are not in code: the operator and the desk keep them.
   mark, so no fill is worse than that. Stop slippage is 0.5% of the stop price. With a 3%
   stop, a `riskUsd` of about 3.6% of equity gives a 5% loss with costs. An entry that does
   not fill inside the limit ends its rung.
-- An add fires only after the stop moved. The gate prices the whole position at its resting
-  stop. Put the `stop_move` rung before the add. Open profit must also cover the add in the
+- An add fires only after the stop moved. The gate compares the resting stop with the
+  planned stop of the open fire, and the add waits (`tail-add-stop-not-moved`) until the
+  resting stop is tighter by 0.05% or more. The gate then prices the whole position at its
+  resting stop. Put the `stop_move` rung before the add. The second add needs no further
+  move in code: the 5% campaign loss cap still limits it. Open profit must also cover the add in the
   house model (a stop fill 10% of price beyond the stop), or the add waits.
 - Other tail ladders may stay armed (a long and a short plan). The first open starts the
   campaign, and no second tail open fires while a BTC, ETH or SOL position is live. Only
   one tail open fires in a 15-minute candle.
 - When a campaign ends, disarm its ladder. A tail ladder that is still armed after its open
   fired blocks the open of every other tail ladder.
-- Known gap (task p40): the gate does not check that the stop moved since the open. Gains
-  in another lane can let an add pass with the first stop. Check the stop before an add.
 - The daily halt needs the breaker state in the database. When that read or write fails,
   tail entries wait.
 - The arm preview still shows the house worst case (a stop fill 10% of price beyond the

@@ -40,6 +40,9 @@ export const TAIL_LANE = {
   entrySlipFrac: 0.005,
   /** HL taker fee for one side, as a share of notional. */
   takerFeeFrac: 0.00045,
+  /** An add needs the resting stop this far beyond the open's planned stop, as a share of
+   *  that stop. The exchange rounds a stop price by at most 0.005%, so 0.05% is a real move. */
+  minStopMoveFrac: 0.0005,
   /** An unstopped size is priced as this share of its notional (the house fallback). */
   unstoppedLossFrac: 0.3,
 } as const;
@@ -162,6 +165,8 @@ export interface TailEntryGateInput {
   firedAdds: number;
   /** Equity recorded when this ladder's open fired. Needed for an add. */
   campaignStartEquityUsd: number | null;
+  /** The planned stop recorded when this ladder's open fired. Needed for an add. */
+  openStopPx: number | null;
   /** An open: another armed tail ladder whose open already fired (its campaign may be
    *  live, and its adds could act on this ladder's position). */
   otherCampaignLadderId: string | null;
@@ -200,6 +205,13 @@ export function tailEntrySkip(input: TailEntryGateInput): string | null {
     if (!positive(start)) return 'cannot-verify-tail-campaign: no starting equity on the open fire';
     if (own.length !== 1 || own[0].side !== lane.side) return 'cannot-verify-tail-campaign: no position of the campaign side';
     if (own[0].unstoppedSz > 1e-9) return 'tail-add-unstopped (the position is not fully covered by a resting stop)';
+    // The stop moves before each add. Gains in another lane raise the equity, so the loss
+    // cap below alone could pass an add with the first stop still resting.
+    const openStop = input.openStopPx;
+    const resting = own[0].stopPx;
+    if (!positive(openStop) || !positive(resting)) return 'cannot-verify-tail-campaign: no stop on the open fire or on the position';
+    const moved = lane.side === 'long' ? resting - openStop : openStop - resting;
+    if (!(moved >= TAIL_LANE.minStopMoveFrac * openStop)) return `tail-add-stop-not-moved (the resting stop ${resting} is not tighter than the open's stop ${openStop}: move the stop first)`;
     // Equity if the whole position and this add stop out now, against the starting equity.
     const lossFromStart = start - (equityUsd - tailPositionHeatUsd(own[0]) - rungLoss);
     const cap = TAIL_LANE.campaignLossFrac * start;
@@ -225,18 +237,24 @@ export function tailEntrySkip(input: TailEntryGateInput): string | null {
   return null;
 }
 
-/** The starting equity that a tail open recorded in its fire detail, or null. */
-export function campaignStartEquityOf(detail: string | null): number | null {
+/** One positive number of a fire detail (a JSON object), or null. */
+function detailNumber(detail: string | null, key: string): number | null {
   if (!detail) return null;
   try {
     const parsed: unknown = JSON.parse(detail);
-    if (typeof parsed !== 'object' || parsed === null || !('campaignStartEquityUsd' in parsed)) return null;
-    const raw = parsed.campaignStartEquityUsd;
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const raw = (parsed as Record<string, unknown>)[key];
     return positive(raw as number) ? (raw as number) : null;
   } catch {
     return null;
   }
 }
+
+/** The starting equity that a tail open recorded in its fire detail, or null. */
+export const campaignStartEquityOf = (detail: string | null): number | null => detailNumber(detail, 'campaignStartEquityUsd');
+
+/** The planned stop that a tail open recorded in its fire detail, or null. */
+export const campaignOpenStopOf = (detail: string | null): number | null => detailNumber(detail, 'stopPx');
 
 /** The `ladder_fires.dedupe_key` of the lane claim of one candle bucket (guard 5e). The row
  *  is a marker, not a fire: a reader that counts fire rows must leave it out. */

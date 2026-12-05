@@ -274,9 +274,23 @@ describe('performLadderRungFire: tail lane add', () => {
     expect(res.fired).toBe(true);
   });
 
-  it('refuses an add while the original stop still rests (campaign loss over 5%)', async () => {
+  it('refuses an add while the original stop still rests, whatever the equity', async () => {
     findAllStops.mockResolvedValue(stopAt(48_500));
+    expect((await fire()).skipped).toMatch(/tail-add-stop-not-moved/);
+    checkCircuitBreaker.mockResolvedValue(breaker(1400, 1000)); // gains in another lane
+    expect((await fire()).skipped).toMatch(/tail-add-stop-not-moved/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('refuses an add when the moved stop still loses more than 5% of the starting equity', async () => {
+    findAllStops.mockResolvedValue(stopAt(48_600));
     expect((await fire()).skipped).toMatch(/tail-campaign-loss-over-cap/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('refuses an add when the open fire holds no planned stop', async () => {
+    outcomeFires.mockResolvedValue([{ ladderId: 'L1', rungId: 'o1', status: 'filled', detail: JSON.stringify({ campaignStartEquityUsd: 1000 }), firedAt: NOW - 1 }]);
+    expect((await fire()).skipped).toMatch(/cannot-verify-tail-campaign: no stop/);
     expect(claimRungFire).not.toHaveBeenCalled();
   });
 
