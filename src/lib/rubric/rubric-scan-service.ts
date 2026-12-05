@@ -20,6 +20,7 @@ import { buildRubricScoreRows, buildPositionReviewRow } from './rubric-rows-busi
 import { fetchSpotCoinBalance } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { computeLeaderDerisk, type DeriskAction } from './leader-derisk-business-logic';
 import type { RubricInputs, RubricResult, Side } from './rubric-types';
+import { MARKET_SNAPSHOT_RETENTION_DAYS } from '@/lib/cockpit/history-prune-service';
 
 /** Per-coin leader de-risk signal from the recent action stream (last ~2h). Best-effort. */
 async function recentLeaderDerisk(now: number): Promise<Record<string, number>> {
@@ -44,7 +45,8 @@ async function recentLeaderDerisk(now: number): Promise<Record<string, number>> 
 /** Hyperliquid's Assistance Fund system address (public; hypurrscan tracks it). */
 const ASSISTANCE_FUND_ADDRESS = '0xfefefefefefefefefefefefefefefefefefefefe';
 
-const SNAPSHOT_RETENTION_MS = 180 * 24 * 60 * 60 * 1000; // 180d — this series is the desk's free OI/funding/flow history; keep it long
+// One retention rule for the series: the daily sweep of history-prune-service owns the value.
+const SNAPSHOT_RETENTION_MS = MARKET_SNAPSHOT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 /** Open (non-flat) legs across active sessions OF THIS DEPLOYMENT'S MODE, for the
  *  portfolio cap. Mode-scoped on purpose: the OpportunityBoard is the live surface, and a

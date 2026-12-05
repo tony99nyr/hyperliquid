@@ -1,6 +1,9 @@
 /**
  * Retention pruning for the append-only cockpit HISTORY tables (I/O).
  *
+ * market_snapshots, analysis_log and position_reviews joined the sweep on 2026-12-05
+ * (the Free Plan database quota, operator choice).
+ *
  * pnl, health_snapshots and rubric_scores are written every daemon tick / rubric
  * scan and were never pruned — by Aug 2026 they had grown to ~250 MB combined
  * (393k / 344k / 106k rows) with every consumer reading only the recent tail:
@@ -25,28 +28,42 @@ export const HEALTH_RETENTION_DAYS = 30;
 /** rubric_scores: the scout reads ~2h, the board reads the latest scan. */
 export const RUBRIC_RETENTION_DAYS = 30;
 
+/** market_snapshots: the live readers look back 14 days at most (scout percentiles).
+ *  Research needs more: export the table to a local file before the rows age out (first
+ *  export 2026-12-05, /home/tony/hl-archive). Was 180 days until the database quota. */
+export const MARKET_SNAPSHOT_RETENTION_DAYS = 60;
+/** analysis_log: the readers are alert dedup checks of a few hours. */
+export const ANALYSIS_LOG_RETENTION_DAYS = 60;
+/** position_reviews: the cockpit shows the latest review of each position. */
+export const POSITION_REVIEW_RETENTION_DAYS = 60;
+
+/** analysis_log sources that are one-time markers, read with no time window. The sweep
+ *  keeps them: without its marker, the liq alert would send its "armed" ping again. */
+export const LIQ_ALERT_ARMED_SOURCE = 'liq-alert-armed';
+export const ANALYSIS_LOG_KEPT_SOURCES: readonly string[] = [LIQ_ALERT_ARMED_SOURCE];
+
+const SWEEPS: ReadonlyArray<{ table: string; column: string; days: number; keepSources?: readonly string[] }> = [
+  { table: 'pnl', column: 'created_at', days: PNL_RETENTION_DAYS },
+  { table: 'health_snapshots', column: 'created_at', days: HEALTH_RETENTION_DAYS },
+  { table: 'rubric_scores', column: 'computed_at', days: RUBRIC_RETENTION_DAYS },
+  { table: 'market_snapshots', column: 'captured_at', days: MARKET_SNAPSHOT_RETENTION_DAYS },
+  { table: 'analysis_log', column: 'created_at', days: ANALYSIS_LOG_RETENTION_DAYS, keepSources: ANALYSIS_LOG_KEPT_SOURCES },
+  { table: 'position_reviews', column: 'computed_at', days: POSITION_REVIEW_RETENTION_DAYS },
+];
+
 /** Delete history rows older than each table's retention window. Throws on the
  * first hard error (callers treat the whole sweep as best-effort). */
 export async function pruneCockpitHistory(
   client: SupabaseClient = getServiceRoleClient(),
   now: number = Date.now(),
 ): Promise<void> {
-  const cutoff = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
-
-  const { error: pnlErr } = await client.from('pnl').delete().lt('created_at', cutoff(PNL_RETENTION_DAYS));
-  if (pnlErr) throw new Error(`pruneCockpitHistory pnl failed: ${pnlErr.message}`);
-
-  const { error: healthErr } = await client
-    .from('health_snapshots')
-    .delete()
-    .lt('created_at', cutoff(HEALTH_RETENTION_DAYS));
-  if (healthErr) throw new Error(`pruneCockpitHistory health_snapshots failed: ${healthErr.message}`);
-
-  const { error: rubricErr } = await client
-    .from('rubric_scores')
-    .delete()
-    .lt('computed_at', cutoff(RUBRIC_RETENTION_DAYS));
-  if (rubricErr) throw new Error(`pruneCockpitHistory rubric_scores failed: ${rubricErr.message}`);
+  for (const sweep of SWEEPS) {
+    const cutoff = new Date(now - sweep.days * 24 * 60 * 60 * 1000).toISOString();
+    let query = client.from(sweep.table).delete().lt(sweep.column, cutoff);
+    for (const source of sweep.keepSources ?? []) query = query.neq('source', source);
+    const { error } = await query;
+    if (error) throw new Error(`pruneCockpitHistory ${sweep.table} failed: ${error.message}`);
+  }
 }
 
 /**

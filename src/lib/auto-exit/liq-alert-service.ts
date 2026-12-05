@@ -18,6 +18,7 @@ import { getHlAccountAddress } from './auto-exit-config';
 import { fetchAllMids, fetchClearinghouseState } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { validateEnv } from '@/lib/env/env';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
+import { LIQ_ALERT_ARMED_SOURCE } from '@/lib/cockpit/history-prune-service';
 import { sendDiscord, isDiscordConfigured } from '@/lib/infrastructure/notify/discord-notify';
 import {
   liqDistancePct,
@@ -45,8 +46,8 @@ export interface LiqAlertScanResult {
   paged: number;
 }
 
-/** Source tag for the one-time armed-confirmation marker row. */
-const ARMED_SOURCE = 'liq-alert-armed';
+/** Source tag for the one-time armed-confirmation marker row. The history sweep keeps it. */
+const ARMED_SOURCE = LIQ_ALERT_ARMED_SOURCE;
 
 /**
  * Send the one-time "liq alerts armed ✅" confirmation, once ever, the first time a
