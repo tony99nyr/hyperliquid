@@ -193,6 +193,18 @@ Desk policy for the production value (recorded in LADDER_DESK_PLAYBOOK on 2026-1
 0.15 standing, 0.35 only inside a scheduled event window, reverted after. The repo cannot
 confirm what Vercel holds today, so check the env before relying on either figure.
 
+## Env: TAIL_LANE_PAUSE_REVIEWED
+
+Tail lane only (`<COIN> tail-campaign <side>` ladders; contract in LADDER_DESK_PLAYBOOK).
+At or below $500 equity every tail open and add skips `tail-lane-paused`. After the
+operator review, set `TAIL_LANE_PAUSE_REVIEWED=true` in Vercel to let tail entries fire
+again. Only the exact value `true` counts. Below $100 equity the lane skips
+`tail-lane-stopped`, and no flag lifts it. Remove the flag when equity is above $500 again,
+so that the next fall to $500 pauses the lane. Other tail skips (`tail-lane-daily-halt`,
+`tail-heat-exceeded`, `tail-starter-over-cap`, `tail-campaign-active`,
+`tail-campaign-loss-over-cap`, `tail-max-adds`, `tail-gross-over-cap`) leave the rung
+pending and retry each tick.
+
 ## stop_move ratchet ladders (0035)
 
 A `stop_move` rung moves the RESTING stop to `triggerMeta.moveTo` (a price, `'breakeven'`,

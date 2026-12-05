@@ -71,6 +71,8 @@ import type { Position } from '@/types/position';
 import { fireStopMove, alertStopMoveBlocked } from './ladder-stop-move-service';
 import { fetchTrendStance } from './trend-stance-service';
 import { isTrendEntryOverrun, isTrendEntryRung, trendEntryPauseReason } from './trend-entry-gate-business-logic';
+import { tailBreakerSkip, tailLaneOf } from './tail-lane-business-logic';
+import { tailLaneEntrySkip, tailPauseReviewed } from './tail-lane-gate-service';
 
 export interface LadderFireResult {
   fired: boolean;
@@ -221,6 +223,10 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
 
   let liveAddPosition: HlPosition | null = null;
   let preClaimPositionSize: number | null = null;
+  // A tail-campaign ladder (anchored title) takes the lane's own limits in 5b, in place
+  // of the account breaker and the house heat gate. Null for every other ladder.
+  const tailLane = tailLaneOf(ladder.title);
+  let tailStartEquityUsd: number | null = null;
 
   // 5b) EXPOSURE GATES (live opens/adds only; risk-reducing rungs are NEVER blocked).
   // Both fail CLOSED on unreadable state and sit BEFORE the claim (skip = retryable).
@@ -230,7 +236,10 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
     let equity: number;
     try {
       const breaker = await checkCircuitBreaker('live', now);
-      if (breaker.blockNewEntries) return skip(`circuit-breaker: ${breaker.reason}`);
+      const blocked = tailLane
+        ? tailBreakerSkip({ equityUsd: breaker.equityUsd, dayStartEquityUsd: breaker.dayStartEquityUsd, pauseReviewed: tailPauseReviewed() })
+        : breaker.blockNewEntries ? `circuit-breaker: ${breaker.reason}` : null;
+      if (blocked) return skip(blocked);
       equity = breaker.equityUsd; // reuse — a second computeLiveEquity would double the reads
     } catch (e) {
       return skip(`cannot-verify-breaker: ${e instanceof Error ? e.message : String(e)}`);
@@ -247,28 +256,38 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       const { stops, unreadableCoins } = await findAllStops();
       const unreadableHeld = ch.positions.map((p) => p.coin.toUpperCase()).filter((c) => unreadableCoins.includes(c));
       if (unreadableHeld.length > 0) return skip(`cannot-verify-heat: unreadable stop row for ${unreadableHeld.join(', ')}`);
-      // The covered part prices at the widest closing-side stop (several partial stops
-      // price at the loosest); the part no stop covers prices as unstopped.
-      const heatPositions = ch.positions.flatMap((p) => {
-        const markPx = mids[p.coin.toUpperCase()] ?? p.entryPx ?? 0;
-        const cover = stops[p.coin.toUpperCase()]?.covers[p.side === 'long' ? 'A' : 'B'];
-        const stoppedSz = !cover ? 0 : cover.isPositionTpsl ? p.size : Math.min(p.size, cover.coveredSz);
-        return [
-          { sz: stoppedSz, markPx, stopPx: cover?.widestTriggerPx ?? null },
-          { sz: p.size - stoppedSz, markPx, stopPx: null },
-        ];
-      });
-      const gateSizeCoins =
-        rung.riskUsd != null && rung.stopFrac != null && rung.stopFrac > 0
-          ? rung.riskUsd / (markPx * rung.stopFrac)
-          : rung.sizeCoins; // absolute-coin rungs must still weigh in (review L6)
-      const gateStopPx = rung.stopFrac != null ? (rung.side === 'long' ? markPx * (1 - rung.stopFrac) : markPx * (1 + rung.stopFrac)) : rung.stopPx;
-      const rungWorst = rungWorstCaseLoss({ side: rung.side, action: rung.action, entryPx: markPx, sizeCoins: gateSizeCoins ?? null, stopPx: gateStopPx ?? null });
-      const heat = bookHeatUsd(heatPositions) + rungWorst;
-      const ceiling = BOOK_HEAT_MAX_FRAC * equity;
-      if (heat > ceiling) {
-        await writeAnalysisLog({ sessionId: (await getActiveSession())?.id ?? '', source: 'ladder-fire', severity: 'warn', message: `HEAT GATE: skipped ${coin} ${rung.action} — book heat $${heat.toFixed(0)} > ceiling $${ceiling.toFixed(0)} (${(BOOK_HEAT_MAX_FRAC * 100).toFixed(0)}% of $${equity.toFixed(0)})` }).catch(() => {});
-        return skip(`book-heat-exceeded ($${heat.toFixed(0)} > $${ceiling.toFixed(0)})`);
+      if (tailLane) {
+        // TAIL LANE: its own heat, campaign and size limits (tail-lane-business-logic).
+        const reason = await tailLaneEntrySkip({ ladder, rung, lane: tailLane, markPx, equityUsd: equity, positions: ch.positions, stops, mids, now });
+        if (reason) {
+          await writeAnalysisLog({ sessionId: (await getActiveSession())?.id ?? '', source: 'ladder-fire', severity: 'warn', message: `TAIL LANE GATE: skipped ${coin} ${rung.action}: ${reason}` }).catch(() => {});
+          return skip(reason);
+        }
+        if (rung.action === 'open') tailStartEquityUsd = equity;
+      } else {
+        // The covered part prices at the widest closing-side stop (several partial stops
+        // price at the loosest); the part no stop covers prices as unstopped.
+        const heatPositions = ch.positions.flatMap((p) => {
+          const markPx = mids[p.coin.toUpperCase()] ?? p.entryPx ?? 0;
+          const cover = stops[p.coin.toUpperCase()]?.covers[p.side === 'long' ? 'A' : 'B'];
+          const stoppedSz = !cover ? 0 : cover.isPositionTpsl ? p.size : Math.min(p.size, cover.coveredSz);
+          return [
+            { sz: stoppedSz, markPx, stopPx: cover?.widestTriggerPx ?? null },
+            { sz: p.size - stoppedSz, markPx, stopPx: null },
+          ];
+        });
+        const gateSizeCoins =
+          rung.riskUsd != null && rung.stopFrac != null && rung.stopFrac > 0
+            ? rung.riskUsd / (markPx * rung.stopFrac)
+            : rung.sizeCoins; // absolute-coin rungs must still weigh in (review L6)
+        const gateStopPx = rung.stopFrac != null ? (rung.side === 'long' ? markPx * (1 - rung.stopFrac) : markPx * (1 + rung.stopFrac)) : rung.stopPx;
+        const rungWorst = rungWorstCaseLoss({ side: rung.side, action: rung.action, entryPx: markPx, sizeCoins: gateSizeCoins ?? null, stopPx: gateStopPx ?? null });
+        const heat = bookHeatUsd(heatPositions) + rungWorst;
+        const ceiling = BOOK_HEAT_MAX_FRAC * equity;
+        if (heat > ceiling) {
+          await writeAnalysisLog({ sessionId: (await getActiveSession())?.id ?? '', source: 'ladder-fire', severity: 'warn', message: `HEAT GATE: skipped ${coin} ${rung.action} — book heat $${heat.toFixed(0)} > ceiling $${ceiling.toFixed(0)} (${(BOOK_HEAT_MAX_FRAC * 100).toFixed(0)}% of $${equity.toFixed(0)})` }).catch(() => {});
+          return skip(`book-heat-exceeded ($${heat.toFixed(0)} > $${ceiling.toFixed(0)})`);
+        }
       }
     } catch (e) {
       return skip(`cannot-verify-heat: ${e instanceof Error ? e.message : String(e)}`);
@@ -363,7 +382,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       await setRungStatus(rung.id, 'failed');
       return skip('indicator triggers are exit-only — refusing open/add');
     }
-    return await fireOpenOrAdd(ladder, rung, session.id, coin, markPx, fireId, forcePaper, liveAddPosition, preClaimPositionSize);
+    return await fireOpenOrAdd(ladder, rung, session.id, coin, markPx, fireId, forcePaper, liveAddPosition, preClaimPositionSize, tailStartEquityUsd);
   } catch (e) {
     await markFireOutcome(fireId, 'failed', e instanceof Error ? e.message : String(e));
     await setRungStatus(rung.id, 'failed');
@@ -373,7 +392,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
 
 /** OPEN / ADD increases exposure. The add gate checks profit coverage.
  *  Both actions bracket a fill; an unconfirmed stop triggers the flatten fault path. */
-async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionId: string, coin: string, markPx: number, fireId: string, forcePaper: boolean, liveAddPosition: HlPosition | null, preClaimPositionSize: number | null): Promise<LadderFireResult> {
+async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionId: string, coin: string, markPx: number, fireId: string, forcePaper: boolean, liveAddPosition: HlPosition | null, preClaimPositionSize: number | null, tailStartEquityUsd: number | null = null): Promise<LadderFireResult> {
   const side = rung.side;
   // Size + stop come from the rung's risk inputs, computed at the CURRENT mark.
   const stopFrac = rung.stopFrac ?? (rung.stopPx != null && rung.stopPx > 0 ? Math.abs(markPx - rung.stopPx) / markPx : null);
@@ -474,7 +493,9 @@ async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionI
   }
   filledSize = fill.sz;
   // stopPx is audit-only: the planned stop the expectancy report measures gap-past-stop against.
-  const orderDetail = { entryOid: fill.hlOrderId == null ? null : Number(fill.hlOrderId), stopOid: null as number | null, tpOid: null as number | null, stopPx: proposal.stopPx };
+  const orderDetail = { entryOid: fill.hlOrderId == null ? null : Number(fill.hlOrderId), stopOid: null as number | null, tpOid: null as number | null, stopPx: proposal.stopPx,
+    // Tail-campaign opens only: the equity that an add measures the campaign loss against.
+    ...(tailStartEquityUsd != null ? { campaignStartEquityUsd: tailStartEquityUsd } : {}) };
   // (3) Bracket the fill ATOMICALLY (invariant §3.3) — but ONLY a live fill. A PAPER
   // ladder places NO real exchange orders (placeBracket/placeStop gate on the GLOBAL
   // TRADING_MODE, so without this guard a paper ladder on a live deployment would rest a

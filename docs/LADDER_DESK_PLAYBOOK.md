@@ -466,8 +466,26 @@ was positive in sample and negative out of sample. Without an edge, the chance o
 about 7% to 8% at any size. At 5% risk, a 10x takes about 200 to 240 attempts even with an
 edge of +0.3R. The first months measure whether an edge exists. They are not a 10x plan.
 
-**Status: the code does not enforce the lane limits yet. Do not arm a 5% campaign before it
-does.** Until then a tail-lane idea is logged as a shadow trade only.
+**Status (2026-12-05): the fire path enforces the lane limits** (`tail-lane-business-logic.ts`,
+guard 5b in `src/lib/ladder/CLAUDE.md`). A campaign may be armed when the production
+deployment runs that code and the panel has run. The rules on selection, events, exits and
+the panel are not in code: the operator and the desk keep them.
+
+### How the code knows a tail ladder
+- The title starts `<BTC|ETH|SOL> tail-campaign <long|short>`, for example
+  `BTC tail-campaign short: FOMC breakdown`. No other ladder gets the lane limits.
+- Arm refuses a tail ladder with more or fewer than one open rung, more than two adds, a
+  rung of another coin or side, or an expiry more than 14 days away. Arm also refuses a
+  title that names the lane in another form.
+- Size the starter below the cap. The cap is the loss at the stop plus 0.5% of price for
+  stop slippage plus both taker fees (0.09% of notional). With a 3% stop, a `riskUsd` of
+  about 4.1% of equity gives a 5% loss with costs.
+- An add fires only after the stop moved. The gate prices the whole position at its resting
+  stop. Put the `stop_move` rung before the add.
+- Other tail ladders may stay armed (a long and a short plan). The first open starts the
+  campaign, and no second tail open fires while a BTC, ETH or SOL position is live.
+- The arm preview still shows the house worst case (a stop fill 10% of price beyond the
+  stop). Set `maxTotalLossUsd` from that figure. The lane gate uses its own cost model.
 
 ### Rules
 - **Ledger setup type:** `tail-campaign`.
@@ -487,18 +505,34 @@ does.** Until then a tail-lane idea is logged as a shadow trade only.
 - **Panel:** the 4-skeptic panel runs before each entry and finds defects. Its vote has no
   authority. Each reviewer states a probability that the trade reaches +2R.
 
-### Lane limits (to be enforced in code)
-- Daily loss halt: 10% of equity.
-- Book heat cap: 10% of marked equity, with pending rungs, fees and slippage counted.
-- Pause for an operator review at $500 equity. No automatic flatten.
-- Stop the lane below $100 equity. No top-up.
+### Lane limits (enforced in code at each open and add)
+- Daily loss halt: 10% of equity. The 5% account breaker and its drawdown halt do not gate
+  a tail entry. They still gate every other ladder.
+- Book heat cap: 10% of marked equity. The heat counts every live position, this rung, the
+  pending entry rungs of the other lanes' armed ladders, this ladder's own pending adds,
+  fees and slippage. This cap replaces `LADDER_BOOK_HEAT_MAX_FRAC` for a tail entry only.
+- Starter cap: a loss of 5% of equity, costs included. Campaign cap after an add: 5% of the
+  equity recorded when the open fired.
+- Gross notional: at most 3x equity.
+- Pause for an operator review at $500 equity. No automatic flatten. The operator ends the
+  pause with `TAIL_LANE_PAUSE_REVIEWED=true` in the production environment.
+- Stop the lane below $100 equity. No top-up. No flag lifts this limit.
 - Review points at $2,000 and $5,000. They change nothing automatically.
+- A limit that cannot read its inputs refuses the entry. Exits and stop moves never wait.
 
 ### Measurement (pre-registered)
 - Every alert and every eligible setup gets a logged shadow trade, taken or not. The log
   holds the catalyst time, the trigger time, the decision and the reason.
 - Each campaign records its net R and the stated probability of +2R. Score the
   probabilities with the Brier score against the base rate.
+- The ledger is the table `decision_ledger` (migration 0054). Commands:
+  `pnpm skill:decision-ledger add --setup tail-campaign --coin BTC --side short --catalyst "..." --catalyst-at <ISO> --trigger-at <ISO> --entry <px> --stop <px> --decision armed|declined|shadow --reason "..." --p2r 0.2 --panel event=0.2,quant=0.1 [--ladder <id>] [--entry-kind resting] --write`,
+  `pnpm skill:decision-ledger resolve --write` and `pnpm skill:decision-ledger report`.
+- The shadow trade uses the frozen rule `swing4h-v1` on 1h candles: the initial stop, then
+  a trail to each confirmed 4h swing (two bars on each side), an exit at the close after 14
+  days, and a cost of 0.18% of notional. Inside one candle the stop counts first.
+- The verdict counts armed and shadow rows as attempts (realised R for an armed ladder,
+  shadow R otherwise). Declined rows show what the desk passed on.
 - The benchmark is the mechanical impulse breakout with the same exits.
 - **Stop rule:** end the lane at 30 attempts if the mean is below -0.4R, or if the stated
   probabilities do not beat the base rate.

@@ -46,6 +46,7 @@ sits, so a real ladder MUST be created `mode: 'live'`. The still-paper subsystem
 | `ladder-flags.ts` | The two kill-switches, the drafter alert flags (reversion, trend, runaway, htf-trend) + the cron secret resolver. |
 | `ladder-outcome-business-logic.ts` + `ladder-outcome-service.ts` | Lot-based outcome attribution for the expectancy ledger (`ladder-expectancy`, `pnpm ladder:backfill-outcomes`). |
 | `ladder-leader-guard-*` | DISARM-ONLY: disarms a `leader_address`-tagged ladder when the leader exits. |
+| `tail-lane-business-logic.ts` + `tail-lane-gate-service.ts` | The tail lane (`tail-campaign` title): **PURE** limits (`tailLaneOf`, `tailArmProblems`, `tailBreakerSkip`, `tailEntrySkip`) and the read-only gate service the fire path calls in 5b. Contract: `docs/LADDER_DESK_PLAYBOOK.md`, "Tail lane contract". The values are constants on purpose (no env), except the operator's pause review flag. |
 | `trend-flip-guard-service.ts` + `trend-stance-service.ts` | DISARM-ONLY 8h-regime guard for trend-follow ladders, fed by the iamrossi stance API. It runs before each fire pass. It matches a trend ladder on the anchored title alone and checks the stance of each entry (open/add) rung's own coin, the same as guard 3c. A trend ladder with no entry rung is never disarmed: it has no entry thesis for a flip to end. A flipped ladder whose disarm throws stays armed, so the cron route passes it to `runLadderWatchTick` as `skipLadderIds` and that tick never fires it, and the guard posts one `DISARM BY HAND` alert per ladder per 30 min. The stance URL must be https (plain http only for localhost and 127.0.0.1). |
 | `trend-entry-gate-business-logic.ts` | **PURE** guard 3c: `isTrendEntryRung` + `trendEntryPauseReason` (unreadable, absent or flipped stance → skip). Also home of `isRegimeFlipped`. |
 | `trend-entry-held-business-logic.ts` + `trend-entry-held-alert-service.ts` | ADVISORY: one `⏸️ Trend entry HELD` Discord line the first time a met trend open/add is held for each reason (`trend-stance-flipped`, `trend-entry-overrun`; not `-unreadable` or `-absent`, which the debounced outage alert covers). At most 8 lines per message, up to 5 messages per tick. Sent by the watcher after the fire pass; the alerted keys live on the `trend-entry-held` scout_heartbeat row. |
@@ -81,6 +82,15 @@ auto-disarms. **Do not reorder, weaken, or short-circuit these.**
      Both fail CLOSED on unreadable state (`cannot-verify-*`) and sit BEFORE the claim.
      A live `add` also reads its position before the claim. A stale, errored, or invalid-uPnL read
      skips `cannot-verify-add` and leaves the rung pending.
+     **Tail lane (2026-12-05, operator-confirmed contract):** an `open`/`add` of a ladder whose
+     title matches `tailLaneOf` (`<BTC|ETH|SOL> tail-campaign <long|short>`) takes the lane's
+     limits IN PLACE OF (i) and (ii): `tailBreakerSkip` (10% daily halt, pause at $500 until
+     `TAIL_LANE_PAUSE_REVIEWED=true`, stop below $100) and `tailLaneEntrySkip` (5% starter and
+     campaign loss, 10% heat with pending entry rungs, one campaign, two adds, 3x gross; cost
+     model: 0.5% stop slippage plus taker fees). This is the ONLY place a ladder gets a looser
+     limit than (i)/(ii), and only by that anchored title: never widen the match, and never
+     route another lane through it. Every tail check fails closed before the claim. A tail
+     open writes `campaignStartEquityUsd` into its fire detail; an add reads it back.
    - 5d. **Stop-move reads (live `stop_move` only):** before the claim the fire path checks that the coin's position and resting stop read. A failed read, or an incomplete HL order row, skips `cannot-read-stop-move-state` with the rung pending, so the next tick retries, and pages `STOP MOVE BLOCKED` once per rung per 30 min. `fireStopMove` reads both again after the claim and acts on that fresh read.
 6. **Atomic claim** via `claimRungFire` (`ladder_fires.dedupe_key` unique). `claimed=false` → skip `already-fired`. **OCO `open` rungs claim their whole group** through the `claim_oco_ladder_fire` RPC (migration 0045), so concurrent ticks can never fire both straddle legs. A **confirmed no-fill** open releases the group claim before outcome telemetry; a fill or unknown outcome keeps it. `releaseOcoClaim` keeps a claim if another open rung in the ladder fired or has a filled fire. Release failure raises a critical alert naming the dead straddle. **TRAIL stop_move rungs claim PER COMPLETED CANDLE** (`:${15m-bucket}` suffix) — the only non-one-shot rung class; they stay `pending` and re-fire as price advances (only-tighten makes repeats idempotent).
 7. Execute: `fireReduce` (reduce/close) or `fireOpenOrAdd` (open/add).

@@ -63,6 +63,13 @@ describe('deriveSetupType', () => {
     const l = ladder([rung({ side: 'short', triggerKind: 'price_below' })]);
     expect(deriveSetupType(l)).toBe('breakdown-short-single');
   });
+  it('tags the tail lane by its anchored title, with no side suffix', () => {
+    const l = ladder([rung({ side: 'short', triggerKind: 'price_below' })]);
+    l.title = 'BTC tail-campaign short: FOMC';
+    expect(deriveSetupType(l)).toBe('tail-campaign');
+    l.title = 'notes on a BTC tail-campaign short';
+    expect(deriveSetupType(l)).toBe('breakdown-short-single');
+  });
   it('tags the trend-follow auto-draft lane by title, not rung shape', () => {
     const l = ladder([rung({ action: 'open' }), rung({ seq: 2, action: 'add' })]);
     l.title = 'ETH trend-follow long — 8h bullish 81% (auto-draft · review+arm)';

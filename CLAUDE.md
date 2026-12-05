@@ -138,6 +138,7 @@ src/lib/infrastructure/{auth,logging,config}/        # vendored admin-PIN + stub
 supabase/migrations/0001_init.sql … 0048_*.sql       # migrations (RLS + realtime publication; idempotent; 0023 = ladders)
 .github/workflows/validate.yml                       # CI: pnpm validate on push + PR (reports, does not gate deploys)
 data/{backups/wallet-rating/rated-wallets.json,auto-exit/}  # vendored dataset + versioned auto-exit thresholds
+src/lib/skills/decision-ledger-*                      # decision ledger + shadow log (pnpm skill:decision-ledger, migration 0054)
 docs/{CONTEXT.md, CODE_ORGANIZATION.md, adr/, scout/, LIVE_*.md, OPERATOR_MANUAL.md,
       ARMED_LADDER_ARCHITECTURE.md, LADDER_OPERATOR_RUNBOOK.md,
       LADDER_DESK_PLAYBOOK.md, LADDER_BUILDER_GUIDE.md, DESK_PROFITABILITY.md,

@@ -364,3 +364,15 @@ describe('stop_move rungs — arm-time rules', () => {
     expect(res.risk.aggregateWorstCaseLossUsd).toBe(0);
   });
 });
+
+describe('validateLadderForArm: tail lane', () => {
+  it('arms a tail ladder in the lane form and applies the lane checks', () => {
+    expect(validateLadderForArm(input({ title: 'ETH tail-campaign long: CPI' })).warnings).toHaveLength(0);
+    const twoOpens = validateLadderForArm(input({ title: 'ETH tail-campaign long: CPI', rungs: [rung(), rung({ seq: 2 })] })).warnings;
+    expect(twoOpens.some((w) => /Tail lane: a campaign has exactly one open/.test(w))).toBe(true);
+    expect(validateLadderForArm(input({ title: 'ETH tail-campaign short' })).warnings.some((w) => /Tail lane: rung 1 is long/.test(w))).toBe(true);
+  });
+  it('refuses a title that names the lane outside the lane form', () => {
+    expect(validateLadderForArm(input({ title: 'HYPE tail-campaign long' })).warnings.some((w) => /Tail lane: the title must start/.test(w))).toBe(true);
+  });
+});

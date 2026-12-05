@@ -18,6 +18,7 @@
 
 import type { Ladder, LadderRung, LadderSide, RungAction, RungTriggerKind, RungTriggerMeta } from './ladder-types';
 import { SUPPORTED_INDICATOR_NAMES, momentumStallIndicatorName, htfChannelExitIndicatorName } from './ladder-types';
+import { tailArmProblems } from './tail-lane-business-logic';
 import {
   computeLadderRisk,
   rungEntryPx,
@@ -277,6 +278,8 @@ export function validateLadderForArm(input: ValidateLadderInput): ValidateLadder
     fundingRateByCoin: input.fundingRateByCoin,
   });
   warnings.push(...risk.breaches);
+  // Tail lane (anchored title): one open, at most two adds, the title's coin and side.
+  warnings.push(...tailArmProblems({ title: input.title, rungs, expiresAtMs: input.expiresAtMs, now: input.now }));
 
   return { warnings, risk };
 }
