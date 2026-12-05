@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { css } from '@styled-system/css';
 
 const AMBER = '#e3b341';
+const SIGN_OUT_TIMEOUT_MS = 10_000;
 
 export default function ReadOnlyBanner() {
   const [confirming, setConfirming] = useState(false);
@@ -75,7 +76,8 @@ export default function ReadOnlyBanner() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      // The time limit turns a request that never settles into an error the viewer can retry or cancel.
+      const res = await fetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS) });
       if (res.ok) {
         window.location.reload();
         return;

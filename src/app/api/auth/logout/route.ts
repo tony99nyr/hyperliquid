@@ -11,7 +11,7 @@ import { ADMIN_AUTH_COOKIE_CONFIG } from '@/lib/infrastructure/auth/auth';
 /**
  * True when a browser says the request came from another site. Sec-Fetch-Site
  * decides when the browser sends it. Older browsers send only Origin or Referer, which
- * must then name the request's own host. A request with none of the three is
+ * must then name the request's own origin (scheme and host). A request with none of the three is
  * not from a browser and passes.
  */
 function isCrossSite(request: NextRequest): boolean {
@@ -21,7 +21,7 @@ function isCrossSite(request: NextRequest): boolean {
   const source = request.headers.get('origin') ?? request.headers.get('referer');
   if (!source) return false;
   try {
-    return new URL(source).host !== request.nextUrl.host;
+    return new URL(source).origin !== request.nextUrl.origin;
   } catch {
     return true;
   }

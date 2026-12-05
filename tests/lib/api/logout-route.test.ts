@@ -39,6 +39,7 @@ describe('POST /api/auth/logout', () => {
     ['sec-fetch-site same-site', { 'sec-fetch-site': 'same-site' }],
     ['a foreign origin', { origin: 'https://evil.test' }],
     ['a malformed origin', { origin: 'null' }],
+    ['the same host over http', { origin: 'http://cockpit.test' }],
     ['a foreign referer with no origin', { referer: 'https://evil.test/page' }],
   ])('refuses %s and sets no cookie', async (_name, headers) => {
     const res = await logout(headers);

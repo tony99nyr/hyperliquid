@@ -74,7 +74,7 @@ describe('ReadOnlyBanner', () => {
     fireEvent.click(screen.getByTestId('read-only-banner'));
     fireEvent.click(screen.getByTestId('sign-out-confirm'));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', expect.objectContaining({ method: 'POST', signal: expect.any(AbortSignal) }));
   });
 
   it('a failed sign-out shows the error, keeps the dialog and does not reload', async () => {

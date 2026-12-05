@@ -135,7 +135,7 @@ describe('viewer deny-by-default (static)', () => {
     }
   });
 
-  it('the logout route uses no auth symbol and writes only the cookie', () => {
+  it('the logout route accepts no viewer symbol and imports no data client', () => {
     const src = withoutImports(fs.readFileSync(path.join(API, 'auth/logout/route.ts'), 'utf8'));
     expect(countSymbols(src)).toBe(0);
     expect(src).not.toMatch(/getServiceRoleClient|executeIntent|supabase/i);
