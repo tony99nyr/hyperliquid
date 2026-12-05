@@ -477,13 +477,21 @@ the panel are not in code: the operator and the desk keep them.
 - Arm refuses a tail ladder with more or fewer than one open rung, more than two adds, a
   rung of another coin or side, or an expiry more than 14 days away. Arm also refuses a
   title that names the lane in another form.
-- Size the starter below the cap. The cap is the loss at the stop plus 0.5% of price for
-  stop slippage plus both taker fees (0.09% of notional). With a 3% stop, a `riskUsd` of
-  about 4.1% of equity gives a 5% loss with costs.
+- Size the starter below the cap. The gate prices the loss from the worst fill to the stop,
+  plus stop slippage and both taker fees. A tail entry is a limit order 0.5% beyond the
+  mark, so no fill is worse than that. Stop slippage is 0.5% of the stop price. With a 3%
+  stop, a `riskUsd` of about 3.6% of equity gives a 5% loss with costs. An entry that does
+  not fill inside the limit ends its rung.
 - An add fires only after the stop moved. The gate prices the whole position at its resting
-  stop. Put the `stop_move` rung before the add.
+  stop. Put the `stop_move` rung before the add. Open profit must also cover the add in the
+  house model (a stop fill 10% of price beyond the stop), or the add waits.
 - Other tail ladders may stay armed (a long and a short plan). The first open starts the
-  campaign, and no second tail open fires while a BTC, ETH or SOL position is live.
+  campaign, and no second tail open fires while a BTC, ETH or SOL position is live. Only
+  one tail open fires in a 15-minute candle.
+- When a campaign ends, disarm its ladder. A tail ladder that is still armed after its open
+  fired blocks the open of every other tail ladder.
+- The daily halt needs the breaker state in the database. When that read or write fails,
+  tail entries wait.
 - The arm preview still shows the house worst case (a stop fill 10% of price beyond the
   stop). Set `maxTotalLossUsd` from that figure. The lane gate uses its own cost model.
 
@@ -530,7 +538,8 @@ the panel are not in code: the operator and the desk keep them.
   `pnpm skill:decision-ledger resolve --write` and `pnpm skill:decision-ledger report`.
 - The shadow trade uses the frozen rule `swing4h-v1` on 1h candles: the initial stop, then
   a trail to each confirmed 4h swing (two bars on each side), an exit at the close after 14
-  days, and a cost of 0.18% of notional. Inside one candle the stop counts first.
+  days, and a cost of 0.18% of notional. Inside one candle the stop counts first. A
+  trigger inside an hour starts on 15m candles, and that first hour earns no excursion.
 - The verdict counts armed and shadow rows as attempts (realised R for an armed ladder,
   shadow R otherwise). Declined rows show what the desk passed on.
 - The benchmark is the mechanical impulse breakout with the same exits.

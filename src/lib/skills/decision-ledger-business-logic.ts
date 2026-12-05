@@ -12,12 +12,12 @@
  * the rule that scored them.
  */
 
-export type LedgerSide = 'long' | 'short';
+import type { LadderSide } from '@/lib/ladder/ladder-types';
+
 export type LedgerDecision = 'armed' | 'declined' | 'shadow';
 export type EntryKind = 'at-trigger' | 'resting';
 export type ShadowOutcome = 'no_entry' | 'stopped' | 'time_exit';
 
-export const SHADOW_RULE = 'swing4h-v1';
 export const HOUR_MS = 3_600_000;
 export const SHADOW_HOLD_MS = 14 * 24 * HOUR_MS;
 /** Round-trip cost as a fraction of notional (fees and slippage), from the contract study. */
@@ -30,7 +30,7 @@ const BAR_MS = 4 * HOUR_MS;
 export interface PathCandle { t: number; o: number; h: number; l: number; c: number }
 
 export interface ShadowInput {
-  side: LedgerSide;
+  side: LadderSide;
   entryKind: EntryKind;
   entryPx: number;
   stopPx: number;
@@ -61,7 +61,7 @@ interface Bar4h { t: number; h: number; l: number; c: number }
 
 /** The trailing stop from confirmed 4h swings. It only tightens, and it never moves to
  *  the wrong side of the last 4h close (such a stop would be an instant exit). */
-function trailedStop(side: LedgerSide, stop: number, bars: Bar4h[]): number {
+function trailedStop(side: LadderSide, stop: number, bars: Bar4h[]): number {
   const last = bars.at(-1);
   if (!last) return stop;
   let next = stop;
@@ -92,11 +92,15 @@ export function resolveShadowTrade(input: ShadowInput, candles: PathCandle[], no
   const holdMs = input.holdMs ?? SHADOW_HOLD_MS;
   const costR = ((input.costFrac ?? DEFAULT_SHADOW_COST_FRAC) * entryPx) / risk;
 
+  // The path starts with the hour that holds the trigger. When the trigger is inside that
+  // hour, the candle also holds prices from before the trigger: it can stop the trade (or
+  // fill a resting entry), and it earns no excursion. Dropping it would hide a stop.
+  const firstT = Math.floor(input.triggerAtMs / HOUR_MS) * HOUR_MS;
+  const partialFirst = firstT < input.triggerAtMs;
   const path = candles
-    .filter((candle) => candle.t >= input.triggerAtMs && candle.t + HOUR_MS <= nowMs)
+    .filter((candle) => candle.t >= firstT && candle.t + HOUR_MS <= nowMs)
     .sort((a, b) => a.t - b.t);
   if (path.length === 0) return OPEN();
-  const firstT = Math.ceil(input.triggerAtMs / HOUR_MS) * HOUR_MS;
   if (path[0].t !== firstT) return OPEN('candle gap at the trigger');
 
   let entryAtMs: number | null = input.entryKind === 'at-trigger' ? input.triggerAtMs : null;
@@ -113,7 +117,8 @@ export function resolveShadowTrade(input: ShadowInput, candles: PathCandle[], no
   for (let i = 0; i < path.length; i += 1) {
     const candle = path[i];
     if (i > 0 && candle.t !== path[i - 1].t + HOUR_MS) return OPEN('candle gap');
-    let entryCandle = false;
+    const partial = i === 0 && partialFirst;
+    let entryCandle = partial;
     if (entryAtMs == null) {
       if (candle.t >= input.triggerAtMs + holdMs) {
         return { status: 'resolved', outcome: 'no_entry', entryAtMs: null, exitAtMs: null, exitPx: null, r: null, mfeR: null, hit2r: null, note: null };
@@ -135,8 +140,8 @@ export function resolveShadowTrade(input: ShadowInput, candles: PathCandle[], no
     }
     // 3) The time exit.
     if (end >= entryAtMs + holdMs) return done('time_exit', end, candle.c);
-    // 4) Trail on each closed 4h bar that has all four of its hours after the entry.
-    bucket.push(candle);
+    // 4) Trail on each closed 4h bar that has all four of its hours after the trigger.
+    if (!partial) bucket.push(candle);
     if (end % BAR_MS === 0) {
       if (bucket.length === 4 && bucket[0].t % BAR_MS === 0) {
         bars.push({ t: bucket[0].t, h: Math.max(...bucket.map((c) => c.h)), l: Math.min(...bucket.map((c) => c.l)), c: candle.c });
@@ -156,7 +161,7 @@ export interface LedgerRow {
   id: string;
   setupType: string;
   coin: string;
-  side: LedgerSide;
+  side: LadderSide;
   decision: LedgerDecision;
   triggerAtMs: number;
   pPlus2r: number | null;
@@ -230,8 +235,10 @@ const finite = (value: number | null): value is number => value != null && Numbe
 
 export function laneReport(setupType: string, all: LedgerRow[], bar: LaneBar = TAIL_LANE_BAR): LaneReport {
   const rows = all.filter((row) => row.setupType === setupType);
+  // An armed row counts only with its realised R: a live campaign that is still open must
+  // not enter the verdict through its hypothetical shadow exit.
   const attemptR = rows.filter((row) => row.decision !== 'declined')
-    .map((row) => (row.decision === 'armed' && finite(row.realizedR) ? row.realizedR : row.shadowR)).filter(finite);
+    .map((row) => (row.decision === 'armed' ? row.realizedR : row.shadowR)).filter(finite);
   const takenR = rows.filter((row) => row.decision === 'armed').map((row) => row.realizedR).filter(finite);
   const benchR = rows.map((row) => row.shadowR).filter(finite);
   const declinedR = rows.filter((row) => row.decision === 'declined').map((row) => row.shadowR).filter(finite);
@@ -246,11 +253,13 @@ export function laneReport(setupType: string, all: LedgerRow[], bar: LaneBar = T
   } else if (meanR != null && meanR < bar.meanFloorR) {
     verdict = 'STOP';
     reason = `mean ${meanR.toFixed(2)}R is below ${bar.meanFloorR}R at ${attemptR.length} attempts`;
-  } else if (!desk || desk.beatsBase !== true) {
+  } else if (!desk || desk.n < bar.minAttempts) {
+    // A few sharp forecasts must not carry a lane whose other rows state no probability.
+    verdict = 'COLLECT';
+    reason = `only ${desk?.n ?? 0} of ${bar.minAttempts} scored probabilities: state a probability of +2R on every row`;
+  } else if (desk.beatsBase !== true) {
     verdict = 'STOP';
-    reason = desk && desk.n > 0
-      ? `the stated probabilities do not beat the base rate (Brier ${desk.brier?.toFixed(3)} against ${desk.brierBase?.toFixed(3)})`
-      : 'no stated probability was scored, so the probabilities do not beat the base rate';
+    reason = `the stated probabilities do not beat the base rate (Brier ${desk.brier?.toFixed(3)} against ${desk.brierBase?.toFixed(3)})`;
   }
   return {
     setupType, attempts: attemptR.length, meanR,
@@ -269,7 +278,7 @@ export function laneReport(setupType: string, all: LedgerRow[], bar: LaneBar = T
 export interface NewLedgerRow {
   setupType: string;
   coin: string;
-  side: LedgerSide;
+  side: LadderSide;
   source: string;
   catalyst: string;
   catalystAtMs: number | null;
@@ -313,4 +322,25 @@ export function parsePanelProbs(text: string): Record<string, number> {
     out[who.trim()] = p;
   }
   return out;
+}
+
+const QUARTER_MS = HOUR_MS / 4;
+
+/**
+ * The first path candle of a MID-HOUR trigger, built from 15m candles. The 1h candle of
+ * that hour holds prices from before the trigger, and a stop that traded before the
+ * trigger must not stop the shadow trade. This candle starts at the 15m candle that holds
+ * the trigger and ends with the hour, under the hour's open time. Returns null when a 15m
+ * candle of that span is missing: the caller then leaves the row open.
+ */
+export function triggerHourCandle(triggerAtMs: number, quarters: PathCandle[]): PathCandle | null {
+  const hourStart = Math.floor(triggerAtMs / HOUR_MS) * HOUR_MS;
+  const from = Math.floor(triggerAtMs / QUARTER_MS) * QUARTER_MS;
+  const span: PathCandle[] = [];
+  for (let t = from; t < hourStart + HOUR_MS; t += QUARTER_MS) {
+    const quarter = quarters.find((candle) => candle.t === t);
+    if (!quarter) return null;
+    span.push(quarter);
+  }
+  return { t: hourStart, o: span[0].o, h: Math.max(...span.map((c) => c.h)), l: Math.min(...span.map((c) => c.l)), c: span[span.length - 1].c };
 }

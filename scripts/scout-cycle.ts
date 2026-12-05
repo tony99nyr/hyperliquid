@@ -243,7 +243,7 @@ run(async () => {
     breaker = await checkCircuitBreaker('scout', now);
   } catch (e) {
     breaker = {
-      blockNewEntries: true, flattenRecommended: false, tripped: null,
+      blockNewEntries: true, flattenRecommended: false, tripped: null, stateVerified: false,
       dailyLossPct: 0, drawdownPct: 0,
       reason: `breaker check failed — halting new entries (fail-safe): ${e instanceof Error ? e.message : String(e)}`,
       equityUsd: 0, peakEquityUsd: 0, dayStartEquityUsd: 0,

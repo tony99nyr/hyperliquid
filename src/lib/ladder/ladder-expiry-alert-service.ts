@@ -17,6 +17,7 @@ import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
 import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
 import { fetchClearinghouseState } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { findAllStops } from '@/lib/trading/stop-order-service';
+import { isTailOpenClaimKey } from './tail-lane-business-logic';
 
 /** How long an expired ladder settles before a quiet residual check stamps it. */
 const RESIDUAL_SETTLE_MS = 10 * 60_000;
@@ -36,9 +37,11 @@ const isEntry = (rung: LadderRung) => rung.action === 'open' || rung.action === 
 async function entryRungsWithFire(db: ReturnType<typeof getServiceRoleClient>, ladders: LadderWithRungs[]): Promise<Set<string> | null> {
   const rungIds = ladders.flatMap((ladder) => ladder.rungs.filter(isEntry).map((rung) => rung.id));
   if (rungIds.length === 0) return new Set();
-  const { data, error } = await db.from('ladder_fires').select('rung_id').in('rung_id', rungIds);
+  const { data, error } = await db.from('ladder_fires').select('rung_id, dedupe_key').in('rung_id', rungIds);
   if (error || !data) return null;
-  return new Set(data.map((row) => String((row as { rung_id: string }).rung_id)));
+  // A tail lane claim row (`tail-open:<bucket>`) is a marker, not a fire of the rung.
+  const rows = data as Array<{ rung_id: string; dedupe_key?: string | null }>;
+  return new Set(rows.filter((row) => !isTailOpenClaimKey(row.dedupe_key)).map((row) => String(row.rung_id)));
 }
 
 export async function runExpiryAlerts(now = Date.now()): Promise<ExpiryAlertSummary> {

@@ -14,6 +14,7 @@
  */
 
 import type { LadderSide, RungAction } from './ladder-types';
+import { addRiskCoveredByProfit } from './ladder-risk-business-logic';
 
 export const TAIL_SETUP_TYPE = 'tail-campaign';
 
@@ -33,8 +34,10 @@ export const TAIL_LANE = {
   maxAdds: 2,
   maxGrossLeverage: 3,
   maxHoldMs: 14 * 24 * 3_600_000,
-  /** Stop-fill slippage for BTC, ETH and SOL, as a share of price (desk choice 2026-12-05). */
+  /** Stop-fill slippage for BTC, ETH and SOL, as a share of the stop price (desk choice 2026-12-05). */
   stopSlipFrac: 0.005,
+  /** The entry order is a limit this far beyond the mark, so no fill is worse (same date). */
+  entrySlipFrac: 0.005,
   /** HL taker fee for one side, as a share of notional. */
   takerFeeFrac: 0.00045,
   /** An unstopped size is priced as this share of its notional (the house fallback). */
@@ -52,8 +55,6 @@ export function tailLaneOf(title: string): TailLane | null {
   if (!match || !TAIL_LANE.coins.includes(match[1])) return null;
   return { coin: match[1], side: match[2] as LadderSide };
 }
-
-export const isTailCampaignTitle = (title: string): boolean => tailLaneOf(title) !== null;
 
 // ---------------------------------------------------------------------------
 // Arm time
@@ -91,9 +92,12 @@ export function tailArmProblems(input: { title: string; rungs: TailArmRung[]; ex
 const positive = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /** The lane's account limits. Returns the skip reason, or null when entries may go on. */
-export function tailBreakerSkip(input: { equityUsd: number; dayStartEquityUsd: number; pauseReviewed: boolean }): string | null {
+export function tailBreakerSkip(input: { equityUsd: number; dayStartEquityUsd: number; pauseReviewed: boolean; stateVerified: boolean }): string | null {
   const { equityUsd, dayStartEquityUsd } = input;
   if (!Number.isFinite(equityUsd) || !positive(dayStartEquityUsd)) return 'cannot-verify-tail-lane: equity unreadable';
+  // A day-start equity that was not read from, and stored to, the breaker state can be
+  // today's equity: the daily loss would then read as zero.
+  if (input.stateVerified !== true) return 'cannot-verify-tail-lane: the day-start equity is not verified';
   if (equityUsd < TAIL_LANE.stopEquityUsd) return `tail-lane-stopped (equity $${equityUsd.toFixed(0)} is below $${TAIL_LANE.stopEquityUsd})`;
   if (equityUsd <= TAIL_LANE.pauseEquityUsd && !input.pauseReviewed) return `tail-lane-paused (equity $${equityUsd.toFixed(0)} is at or below $${TAIL_LANE.pauseEquityUsd}: operator review)`;
   const dailyLoss = (dayStartEquityUsd - equityUsd) / dayStartEquityUsd;
@@ -101,14 +105,18 @@ export function tailBreakerSkip(input: { equityUsd: number; dayStartEquityUsd: n
   return null;
 }
 
-/** Loss of an entry at its stop, with the stop slippage and both taker fees. Null when the
- *  inputs do not give a bounded loss (no stop, no size, a stop on the wrong side). */
-export function tailEntryLossUsd(entry: { side: LadderSide; entryPx: number | null; stopPx: number | null; sizeCoins: number | null }): number | null {
+/** Exit cost of one coin at a stop: the slippage and the taker fee, on the stop price. */
+const stopExitCost = (stopPx: number): number => (TAIL_LANE.stopSlipFrac + TAIL_LANE.takerFeeFrac) * stopPx;
+
+/** Loss of an entry at its stop: the distance from `entryPx` (the worst fill) to the stop,
+ *  the stop slippage, and both taker fees. Null when the inputs do not give a bounded
+ *  loss (no stop, no size, a stop on the wrong side). */
+export function tailEntryLossUsd(entry: TailEntry): number | null {
   const { entryPx, stopPx, sizeCoins } = entry;
   if (!positive(entryPx) || !positive(stopPx) || !positive(sizeCoins)) return null;
   const distance = entry.side === 'long' ? entryPx - stopPx : stopPx - entryPx;
   if (!(distance > 0)) return null;
-  return sizeCoins * (distance + TAIL_LANE.stopSlipFrac * entryPx + 2 * TAIL_LANE.takerFeeFrac * entryPx);
+  return sizeCoins * (distance + stopExitCost(stopPx) + TAIL_LANE.takerFeeFrac * entryPx);
 }
 
 /** One live position, split by the fire path into its stopped and unstopped size. */
@@ -131,7 +139,7 @@ export function tailPositionHeatUsd(position: TailPosition): number {
   if (position.stoppedSz > 0) {
     if (!positive(position.stopPx)) return Number.POSITIVE_INFINITY;
     const distance = position.side === 'long' ? markPx - position.stopPx : position.stopPx - markPx;
-    heat += position.stoppedSz * (Math.max(0, distance) + (TAIL_LANE.stopSlipFrac + TAIL_LANE.takerFeeFrac) * markPx);
+    heat += position.stoppedSz * (Math.max(0, distance) + stopExitCost(position.stopPx));
   }
   return heat;
 }
@@ -142,7 +150,8 @@ export interface TailEntryGateInput {
   lane: TailLane;
   action: 'open' | 'add';
   coin: string;
-  /** The rung as the fire path will send it: sized and stopped at the fresh mark. */
+  /** The rung as the fire path will send it: sized and stopped at the fresh mark, and
+   *  entered at the worst price its limit allows. */
   rung: TailEntry;
   equityUsd: number;
   /** Every live position of the account, all coins. */
@@ -153,6 +162,14 @@ export interface TailEntryGateInput {
   firedAdds: number;
   /** Equity recorded when this ladder's open fired. Needed for an add. */
   campaignStartEquityUsd: number | null;
+  /** An open: another armed tail ladder whose open already fired (its campaign may be
+   *  live, and its adds could act on this ladder's position). */
+  otherCampaignLadderId: string | null;
+  /** An add: the position's unrealised profit, and the add's worst case in the HOUSE
+   *  model. The fire path applies `addRiskCoveredByProfit` to them AFTER the claim, where
+   *  a refusal ends the rung. The gate applies it first, so an uncovered add stays pending. */
+  positionUpnlUsd: number | null;
+  houseAddRiskUsd: number | null;
 }
 
 const usd = (value: number): string => `$${value.toFixed(0)}`;
@@ -174,6 +191,7 @@ export function tailEntrySkip(input: TailEntryGateInput): string | null {
   if (input.action === 'open') {
     const busy = held.find((position) => TAIL_LANE.coins.includes(position.coin.toUpperCase()));
     if (busy) return `tail-campaign-active (a ${busy.coin} position is open: one campaign at a time)`;
+    if (input.otherCampaignLadderId) return `tail-campaign-active (tail ladder ${input.otherCampaignLadderId.slice(0, 8)} is armed and its open fired: disarm it first)`;
     const cap = TAIL_LANE.starterLossFrac * equityUsd;
     if (rungLoss > cap) return `tail-starter-over-cap (${usd(rungLoss)} > ${usd(cap)}, ${TAIL_LANE.starterLossFrac * 100}% of ${usd(equityUsd)})`;
   } else {
@@ -186,6 +204,9 @@ export function tailEntrySkip(input: TailEntryGateInput): string | null {
     const lossFromStart = start - (equityUsd - tailPositionHeatUsd(own[0]) - rungLoss);
     const cap = TAIL_LANE.campaignLossFrac * start;
     if (!(lossFromStart <= cap)) return `tail-campaign-loss-over-cap (${usd(lossFromStart)} > ${usd(cap)} against the starting ${usd(start)}: move the stop first)`;
+    if (input.houseAddRiskUsd == null || input.positionUpnlUsd == null || !addRiskCoveredByProfit(input.houseAddRiskUsd, input.positionUpnlUsd)) {
+      return 'tail-add-not-covered (open profit does not cover the add in the house model)';
+    }
   }
 
   let heat = rungLoss;
@@ -216,3 +237,8 @@ export function campaignStartEquityOf(detail: string | null): number | null {
     return null;
   }
 }
+
+/** The `ladder_fires.dedupe_key` of the lane claim of one candle bucket (guard 5e). The row
+ *  is a marker, not a fire: a reader that counts fire rows must leave it out. */
+export const tailOpenClaimKey = (bucket: number): string => `tail-open:${bucket}`;
+export const isTailOpenClaimKey = (key: string | null | undefined): boolean => typeof key === 'string' && key.startsWith('tail-open:');

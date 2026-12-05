@@ -12,7 +12,7 @@
 import { line, header, parseArgs, requireString, run } from './_skill-runtime';
 import { fetchCandles } from '@/lib/hyperliquid/candle-service';
 import {
-  HOUR_MS, SHADOW_HOLD_MS, laneReport, ledgerRowProblems, parsePanelProbs, resolveShadowTrade,
+  HOUR_MS, SHADOW_HOLD_MS, laneReport, ledgerRowProblems, parsePanelProbs, resolveShadowTrade, triggerHourCandle,
   type LedgerDecision, type NewLedgerRow, type PathCandle,
 } from '@/lib/skills/decision-ledger-business-logic';
 import { insertLedgerRow, listLedgerRows, realisedRByLadder, saveRealisedR, saveShadowResult } from '@/lib/skills/decision-ledger-service';
@@ -66,7 +66,16 @@ async function resolve(args: Args): Promise<void> {
     const end = Math.min(now, row.triggerAtMs + 2 * SHADOW_HOLD_MS + HOUR_MS);
     const candles = await fetchCandles(row.coin, '1h', row.triggerAtMs - HOUR_MS, end);
     if (candles.error || candles.stale) { line(`${row.id.slice(0, 8)} ${row.coin} ${row.side}: candles unreadable (${candles.error ?? 'stale'}), left open`); continue; }
-    const path: PathCandle[] = candles.candles.map((c) => ({ t: c.timestamp, o: c.open, h: c.high, l: c.low, c: c.close }));
+    const toPath = (c: { timestamp: number; open: number; high: number; low: number; close: number }): PathCandle => ({ t: c.timestamp, o: c.open, h: c.high, l: c.low, c: c.close });
+    const hourStart = Math.floor(row.triggerAtMs / HOUR_MS) * HOUR_MS;
+    let path: PathCandle[] = candles.candles.map(toPath);
+    if (hourStart < row.triggerAtMs) {
+      // A mid-hour trigger: build its first candle from 15m candles, so prices from before the trigger do not count.
+      const quarters = await fetchCandles(row.coin, '15m', hourStart, hourStart + HOUR_MS);
+      const lead = quarters.error || quarters.stale ? null : triggerHourCandle(row.triggerAtMs, quarters.candles.map(toPath));
+      if (!lead) { line(`${row.id.slice(0, 8)} ${row.coin} ${row.side}: the trigger hour is unreadable on 15m candles, left open`); continue; }
+      path = [lead, ...path.filter((candle) => candle.t !== hourStart)];
+    }
     const result = resolveShadowTrade(row.shadow, path, now);
     if (result.status === 'open') { line(`${row.id.slice(0, 8)} ${row.coin} ${row.side}: open${result.note ? ` (${result.note})` : ''}`); continue; }
     line(`${row.id.slice(0, 8)} ${row.coin} ${row.side}: ${result.outcome}${result.r == null ? '' : ` ${result.r.toFixed(2)}R, best ${result.mfeR?.toFixed(2)}R, +2R ${result.hit2r ? 'reached' : 'not reached'}`}`);

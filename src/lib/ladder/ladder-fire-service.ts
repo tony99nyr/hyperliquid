@@ -72,7 +72,7 @@ import { fireStopMove, alertStopMoveBlocked } from './ladder-stop-move-service';
 import { fetchTrendStance } from './trend-stance-service';
 import { isTrendEntryOverrun, isTrendEntryRung, trendEntryPauseReason } from './trend-entry-gate-business-logic';
 import { tailBreakerSkip, tailLaneOf } from './tail-lane-business-logic';
-import { tailLaneEntrySkip, tailPauseReviewed } from './tail-lane-gate-service';
+import { claimTailOpen, tailEntryLimitPx, tailLaneEntrySkip, tailPauseReviewed } from './tail-lane-gate-service';
 
 export interface LadderFireResult {
   fired: boolean;
@@ -226,7 +226,8 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
   // A tail-campaign ladder (anchored title) takes the lane's own limits in 5b, in place
   // of the account breaker and the house heat gate. Null for every other ladder.
   const tailLane = tailLaneOf(ladder.title);
-  let tailStartEquityUsd: number | null = null;
+  // Set when a live tail entry passed the lane gate. An open carries the equity it started at.
+  let tailFire: { startEquityUsd: number | null } | null = null;
 
   // 5b) EXPOSURE GATES (live opens/adds only; risk-reducing rungs are NEVER blocked).
   // Both fail CLOSED on unreadable state and sit BEFORE the claim (skip = retryable).
@@ -237,7 +238,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
     try {
       const breaker = await checkCircuitBreaker('live', now);
       const blocked = tailLane
-        ? tailBreakerSkip({ equityUsd: breaker.equityUsd, dayStartEquityUsd: breaker.dayStartEquityUsd, pauseReviewed: tailPauseReviewed() })
+        ? tailBreakerSkip({ equityUsd: breaker.equityUsd, dayStartEquityUsd: breaker.dayStartEquityUsd, pauseReviewed: tailPauseReviewed(), stateVerified: breaker.stateVerified })
         : breaker.blockNewEntries ? `circuit-breaker: ${breaker.reason}` : null;
       if (blocked) return skip(blocked);
       equity = breaker.equityUsd; // reuse — a second computeLiveEquity would double the reads
@@ -263,7 +264,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
           await writeAnalysisLog({ sessionId: (await getActiveSession())?.id ?? '', source: 'ladder-fire', severity: 'warn', message: `TAIL LANE GATE: skipped ${coin} ${rung.action}: ${reason}` }).catch(() => {});
           return skip(reason);
         }
-        if (rung.action === 'open') tailStartEquityUsd = equity;
+        tailFire = { startEquityUsd: rung.action === 'open' ? equity : null };
       } else {
         // The covered part prices at the widest closing-side stop (several partial stops
         // price at the loosest); the part no stop covers prices as unstopped.
@@ -355,6 +356,16 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
     }
   }
 
+  // 5e) TAIL LANE CLAIM: at most one tail open per candle bucket for the whole lane, so two
+  // overlapping ticks cannot both see a flat account and open two campaigns.
+  if (tailFire && rung.action === 'open') {
+    try {
+      if (!(await claimTailOpen(ladder.id, rung.id, now))) return skip('tail-campaign-active (another tail open holds the lane claim of this candle)');
+    } catch (e) {
+      return skip(`cannot-verify-tail-campaign: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   // 6) ATOMIC claim — the double-fire guard. Only the inserter proceeds. TRAIL
   // stop_move rungs claim PER COMPLETED CANDLE (they re-fire as price advances);
   // everything else stays strictly one-shot.
@@ -382,7 +393,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       await setRungStatus(rung.id, 'failed');
       return skip('indicator triggers are exit-only — refusing open/add');
     }
-    return await fireOpenOrAdd(ladder, rung, session.id, coin, markPx, fireId, forcePaper, liveAddPosition, preClaimPositionSize, tailStartEquityUsd);
+    return await fireOpenOrAdd(ladder, rung, session.id, coin, markPx, fireId, forcePaper, liveAddPosition, preClaimPositionSize, tailFire);
   } catch (e) {
     await markFireOutcome(fireId, 'failed', e instanceof Error ? e.message : String(e));
     await setRungStatus(rung.id, 'failed');
@@ -392,7 +403,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
 
 /** OPEN / ADD increases exposure. The add gate checks profit coverage.
  *  Both actions bracket a fill; an unconfirmed stop triggers the flatten fault path. */
-async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionId: string, coin: string, markPx: number, fireId: string, forcePaper: boolean, liveAddPosition: HlPosition | null, preClaimPositionSize: number | null, tailStartEquityUsd: number | null = null): Promise<LadderFireResult> {
+async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionId: string, coin: string, markPx: number, fireId: string, forcePaper: boolean, liveAddPosition: HlPosition | null, preClaimPositionSize: number | null, tailFire: { startEquityUsd: number | null } | null = null): Promise<LadderFireResult> {
   const side = rung.side;
   // Size + stop come from the rung's risk inputs, computed at the CURRENT mark.
   const stopFrac = rung.stopFrac ?? (rung.stopPx != null && rung.stopPx > 0 ? Math.abs(markPx - rung.stopPx) / markPx : null);
@@ -408,6 +419,8 @@ async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionI
   // not a trigger-derived size that could understate the add's real worst-case loss.
   const proposal = buildOpenProposal({
     sessionId, coin, side: orderSideOf(side), entryPx: markPx, riskUsd, stopDistanceFrac: stopFrac,
+    // A tail entry is a limit order: the lane gate priced its loss at this worst fill.
+    ...(tailFire ? { limitPx: tailEntryLimitPx(side, markPx) } : {}),
     leverage: rung.leverage ?? 1, clientIntentId: randomUUID(), now: Date.now(),
     thesis: `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq} ${rung.action} ${coin}`,
   });
@@ -495,7 +508,7 @@ async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionI
   // stopPx is audit-only: the planned stop the expectancy report measures gap-past-stop against.
   const orderDetail = { entryOid: fill.hlOrderId == null ? null : Number(fill.hlOrderId), stopOid: null as number | null, tpOid: null as number | null, stopPx: proposal.stopPx,
     // Tail-campaign opens only: the equity that an add measures the campaign loss against.
-    ...(tailStartEquityUsd != null ? { campaignStartEquityUsd: tailStartEquityUsd } : {}) };
+    ...(tailFire?.startEquityUsd != null ? { campaignStartEquityUsd: tailFire.startEquityUsd } : {}) };
   // (3) Bracket the fill ATOMICALLY (invariant §3.3) — but ONLY a live fill. A PAPER
   // ladder places NO real exchange orders (placeBracket/placeStop gate on the GLOBAL
   // TRADING_MODE, so without this guard a paper ladder on a live deployment would rest a
@@ -518,7 +531,12 @@ async function fireOpenOrAdd(ladder: LadderWithRungs, rung: LadderRung, sessionI
   }
   // (4) SUCCESS telemetry — OUTSIDE any flatten-guarded try. The fill is in and (if live)
   // stopped; a transient telemetry/Supabase failure here must NOT flatten a good position.
-  await markFireOutcome(fireId, 'filled', JSON.stringify(orderDetail)).catch(() => {});
+  const detailJson = JSON.stringify(orderDetail);
+  await markFireOutcome(fireId, 'filled', detailJson).catch(async () => {
+    // A tail open keeps its starting equity in this detail: try once more, then page.
+    if (tailFire?.startEquityUsd == null) return;
+    await markFireOutcome(fireId, 'filled', detailJson).catch(() => alert(sessionId, `Tail ladder ${ladder.id.slice(0, 8)}: the open filled and its stop rests, but the starting equity was not recorded. Its adds will not fire.`));
+  });
   await setRungStatus(rung.id, 'fired').catch(() => {});
   // OCO one-cancels-other: this leg committed → auto-disarm its straddle sibling(s) so a
   // whipsaw can't also fire the opposite side (which would net against this fill on HL).

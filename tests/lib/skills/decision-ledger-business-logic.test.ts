@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  HOUR_MS, calibration, calibrationOf, laneReport, ledgerRowProblems, parsePanelProbs, resolveShadowTrade,
+  HOUR_MS, calibration, calibrationOf, laneReport, ledgerRowProblems, parsePanelProbs, resolveShadowTrade, triggerHourCandle,
   type LedgerRow, type NewLedgerRow, type PathCandle, type ShadowInput,
 } from '@/lib/skills/decision-ledger-business-logic';
 
@@ -54,6 +54,16 @@ describe('resolveShadowTrade', () => {
     expect(resolveShadowTrade(long(), [flat(0, 100), flat(1, 101)], NOW).status).toBe('open');
     const unfinished = c(1, 100, 100, 90, 90);
     expect(resolveShadowTrade(long(), [flat(0, 100), unfinished], T0 + 1.5 * HOUR_MS).status).toBe('open');
+  });
+
+  it('keeps the hour that holds a mid-hour trigger: it can stop the trade, and it earns no excursion', () => {
+    const mid = long({ triggerAtMs: T0 + 15 * 60_000 });
+    // The stop trades inside the trigger hour and price recovers by the close.
+    expect(resolveShadowTrade(mid, [c(0, 100, 101, 94, 100), flat(1, 100)], NOW)).toMatchObject({ outcome: 'stopped', exitPx: 95 });
+    // A high inside the trigger hour earns nothing, and an open below the stop is not a gap exit.
+    const result = resolveShadowTrade(mid, [c(0, 94, 112, 96, 100), c(1, 100, 100, 94, 94)], NOW);
+    expect(result).toMatchObject({ outcome: 'stopped', exitPx: 95, hit2r: false, mfeR: 0 });
+    expect(resolveShadowTrade(mid, [flat(1, 100), flat(2, 100)], NOW)).toMatchObject({ status: 'open', note: 'candle gap at the trigger' });
   });
 
   it('stays open on a candle gap, and when the first hour is missing', () => {
@@ -146,11 +156,14 @@ describe('laneReport', () => {
     expect(report.reason).toMatch(/below -0.4R/);
   });
 
-  it('stops when the probabilities do not beat the base rate, or were never stated', () => {
+  it('stops when the probabilities do not beat the base rate, and collects while probabilities are missing', () => {
     const coin = many(30, (i) => ({ shadowR: 0.5, pPlus2r: 0.5, shadowHit2r: i % 2 === 0 }));
     expect(laneReport('tail-campaign', coin)).toMatchObject({ verdict: 'STOP' });
     const silent = many(30, (i) => ({ shadowR: 0.5, shadowHit2r: i % 2 === 0 }));
-    expect(laneReport('tail-campaign', silent).reason).toMatch(/no stated probability/);
+    expect(laneReport('tail-campaign', silent)).toMatchObject({ verdict: 'COLLECT', reason: expect.stringMatching(/only 0 of 30 scored/) });
+    // Five sharp forecasts cannot carry thirty attempts.
+    const few = many(30, (i) => ({ shadowR: 0.5, shadowHit2r: i % 2 === 0, pPlus2r: i < 5 ? (i % 2 === 0 ? 0.9 : 0.1) : null }));
+    expect(laneReport('tail-campaign', few)).toMatchObject({ verdict: 'COLLECT', reason: expect.stringMatching(/only 5 of 30 scored/) });
   });
 
   it('continues with a mean above the floor and sharp probabilities', () => {
@@ -158,10 +171,11 @@ describe('laneReport', () => {
     expect(laneReport('tail-campaign', sharp).verdict).toBe('CONTINUE');
   });
 
-  it('uses realised R for an armed row, leaves declined rows out of the attempts, and reads one setup only', () => {
+  it('counts an armed row only with its realised R, leaves declined rows out of the attempts, and reads one setup only', () => {
     const report = laneReport('tail-campaign', [
       row({ decision: 'armed', realizedR: 2, shadowR: 1 }),
-      row({ decision: 'armed', realizedR: null, shadowR: 0.5 }),
+      row({ decision: 'armed', realizedR: null, shadowR: -5 }),
+      row({ decision: 'shadow', shadowR: 0.5 }),
       row({ decision: 'declined', shadowR: 3 }),
       row({ decision: 'shadow', shadowOutcome: 'no_entry', shadowR: null, shadowHit2r: null }),
       row({ decision: 'shadow', shadowOutcome: null, shadowR: null, shadowHit2r: null }),
@@ -170,7 +184,7 @@ describe('laneReport', () => {
     expect(report.attempts).toBe(2);
     expect(report.meanR).toBeCloseTo(1.25, 10);
     expect(report.taken).toEqual({ n: 1, meanR: 2 });
-    expect(report.benchmark.n).toBe(3);
+    expect(report.benchmark.n).toBe(4);
     expect(report.declined).toEqual({ n: 1, meanR: 3 });
     expect(report.open).toBe(1);
   });
@@ -198,5 +212,26 @@ describe('ledgerRowProblems and parsePanelProbs', () => {
     expect(() => parsePanelProbs('event')).toThrow();
     expect(() => parsePanelProbs('event=')).toThrow();
     expect(() => parsePanelProbs('event=a')).toThrow();
+  });
+});
+
+describe('triggerHourCandle', () => {
+  const Q = HOUR_MS / 4;
+  const q = (i: number, o: number, h: number, l: number, close: number): PathCandle => ({ t: T0 + i * Q, o, h, l, c: close });
+
+  it('builds the first candle from the 15m candles at and after the trigger, so an earlier stop does not count', () => {
+    // The stop (95) trades in the first quarter. The trigger is at 00:30.
+    const quarters = [q(0, 100, 101, 94, 100), q(1, 100, 101, 99, 100), q(2, 100, 102, 99, 101), q(3, 101, 103, 100, 102)];
+    const lead = triggerHourCandle(T0 + 2 * Q, quarters);
+    expect(lead).toEqual({ t: T0, o: 100, h: 103, l: 99, c: 102 });
+    const result = resolveShadowTrade(long({ triggerAtMs: T0 + 2 * Q }), [lead!, flat(1, 102)], NOW);
+    expect(result.status).toBe('open');
+  });
+
+  it('starts at the 15m candle that holds the trigger, and gives null when a candle is missing', () => {
+    const quarters = [q(1, 100, 101, 96, 100), q(2, 100, 102, 99, 101), q(3, 101, 103, 100, 102)];
+    expect(triggerHourCandle(T0 + Q + 60_000, quarters)?.l).toBe(96);
+    expect(triggerHourCandle(T0 + Q + 60_000, [quarters[0], quarters[2]])).toBeNull();
+    expect(triggerHourCandle(T0 + 60_000, quarters)).toBeNull();
   });
 });

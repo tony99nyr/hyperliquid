@@ -87,11 +87,21 @@ auto-disarms. **Do not reorder, weaken, or short-circuit these.**
      limits IN PLACE OF (i) and (ii): `tailBreakerSkip` (10% daily halt, pause at $500 until
      `TAIL_LANE_PAUSE_REVIEWED=true`, stop below $100) and `tailLaneEntrySkip` (5% starter and
      campaign loss, 10% heat with pending entry rungs, one campaign, two adds, 3x gross; cost
-     model: 0.5% stop slippage plus taker fees). This is the ONLY place a ladder gets a looser
-     limit than (i)/(ii), and only by that anchored title: never widen the match, and never
-     route another lane through it. Every tail check fails closed before the claim. A tail
-     open writes `campaignStartEquityUsd` into its fire detail; an add reads it back.
+     model: a 0.5% entry limit, 0.5% stop slippage, taker fees). A tail entry is sent with
+     `limitPx` 0.5% beyond the mark, so the fill cannot be worse than the gate priced. The
+     tail breaker also needs `stateVerified` from `checkCircuitBreaker` (state read and
+     stored), or it skips. This is the ONLY place a ladder gets a looser limit than
+     (i)/(ii), and only by that anchored title: never widen the match, and never route
+     another lane through it. Every tail check fails closed before the claim. A tail open
+     writes `campaignStartEquityUsd` into its fire detail; an add reads it back.
    - 5d. **Stop-move reads (live `stop_move` only):** before the claim the fire path checks that the coin's position and resting stop read. A failed read, or an incomplete HL order row, skips `cannot-read-stop-move-state` with the rung pending, so the next tick retries, and pages `STOP MOVE BLOCKED` once per rung per 30 min. `fireStopMove` reads both again after the claim and acts on that fresh read.
+   - 5e. **Tail lane claim (tail `open` only):** just before the rung claim, `claimTailOpen`
+     inserts the unique key `tail-open:<15m bucket>` into `ladder_fires` (status `failed`, a
+     marker and not an order), THEN reads both neighbour buckets and backs off when another
+     ladder holds one. Insert first, read second: of two racing ticks at least one sees the
+     other, so two campaigns can never open. A refused or unreadable claim skips with the
+     rung pending. A reader that counts fire rows must leave the marker out
+     (`isTailOpenClaimKey`; outcome attribution reads `filled` rows only).
 6. **Atomic claim** via `claimRungFire` (`ladder_fires.dedupe_key` unique). `claimed=false` → skip `already-fired`. **OCO `open` rungs claim their whole group** through the `claim_oco_ladder_fire` RPC (migration 0045), so concurrent ticks can never fire both straddle legs. A **confirmed no-fill** open releases the group claim before outcome telemetry; a fill or unknown outcome keeps it. `releaseOcoClaim` keeps a claim if another open rung in the ladder fired or has a filled fire. Release failure raises a critical alert naming the dead straddle. **TRAIL stop_move rungs claim PER COMPLETED CANDLE** (`:${15m-bucket}` suffix) — the only non-one-shot rung class; they stay `pending` and re-fire as price advances (only-tighten makes repeats idempotent).
 7. Execute: `fireReduce` (reduce/close) or `fireOpenOrAdd` (open/add).
    - **Add gate (§2):** an `add` fires only if `addRiskCoveredByProfit(worstCaseLoss, unrealizedProfit)` — a flat/losing position can't cover an add → `skipped` (anti-martingale; the single most important multi-rung check).

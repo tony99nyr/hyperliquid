@@ -49,31 +49,32 @@ describe('tailArmProblems', () => {
 });
 
 describe('tailBreakerSkip', () => {
-  const ok = { equityUsd: 1000, dayStartEquityUsd: 1000, pauseReviewed: false };
+  const ok = { equityUsd: 1000, dayStartEquityUsd: 1000, pauseReviewed: false, stateVerified: true };
   it('halts at a 10% daily loss, not before', () => {
     expect(tailBreakerSkip(ok)).toBeNull();
     expect(tailBreakerSkip({ ...ok, equityUsd: 901 })).toBeNull();
     expect(tailBreakerSkip({ ...ok, equityUsd: 900 })).toMatch(/tail-lane-daily-halt/);
   });
   it('pauses at $500 until the operator review, and stops below $100 whatever the review', () => {
-    expect(tailBreakerSkip({ equityUsd: 500, dayStartEquityUsd: 500, pauseReviewed: false })).toMatch(/tail-lane-paused/);
-    expect(tailBreakerSkip({ equityUsd: 501, dayStartEquityUsd: 501, pauseReviewed: false })).toBeNull();
-    expect(tailBreakerSkip({ equityUsd: 500, dayStartEquityUsd: 500, pauseReviewed: true })).toBeNull();
-    expect(tailBreakerSkip({ equityUsd: 100, dayStartEquityUsd: 100, pauseReviewed: true })).toBeNull();
-    expect(tailBreakerSkip({ equityUsd: 99.99, dayStartEquityUsd: 99.99, pauseReviewed: true })).toMatch(/tail-lane-stopped/);
-    expect(tailBreakerSkip({ equityUsd: 450, dayStartEquityUsd: 500, pauseReviewed: true })).toMatch(/daily-halt/);
+    expect(tailBreakerSkip({ equityUsd: 500, dayStartEquityUsd: 500, pauseReviewed: false, stateVerified: true })).toMatch(/tail-lane-paused/);
+    expect(tailBreakerSkip({ equityUsd: 501, dayStartEquityUsd: 501, pauseReviewed: false, stateVerified: true })).toBeNull();
+    expect(tailBreakerSkip({ equityUsd: 500, dayStartEquityUsd: 500, pauseReviewed: true, stateVerified: true })).toBeNull();
+    expect(tailBreakerSkip({ equityUsd: 100, dayStartEquityUsd: 100, pauseReviewed: true, stateVerified: true })).toBeNull();
+    expect(tailBreakerSkip({ equityUsd: 99.99, dayStartEquityUsd: 99.99, pauseReviewed: true, stateVerified: true })).toMatch(/tail-lane-stopped/);
+    expect(tailBreakerSkip({ equityUsd: 450, dayStartEquityUsd: 500, pauseReviewed: true, stateVerified: true })).toMatch(/daily-halt/);
   });
   it('refuses unreadable equity', () => {
     expect(tailBreakerSkip({ ...ok, equityUsd: Number.NaN })).toMatch(/cannot-verify/);
     expect(tailBreakerSkip({ ...ok, dayStartEquityUsd: 0 })).toMatch(/cannot-verify/);
+    expect(tailBreakerSkip({ ...ok, stateVerified: false })).toMatch(/cannot-verify-tail-lane: the day-start equity is not verified/);
   });
 });
 
 describe('loss and heat', () => {
   it('prices an entry at its stop with slippage and both fees', () => {
-    // 0.02 BTC at 50,000, stop 48,500: 0.02 * (1500 + 250 + 45) = 35.9
-    expect(tailEntryLossUsd({ side: 'long', entryPx: 50_000, stopPx: 48_500, sizeCoins: 0.02 })).toBeCloseTo(35.9, 6);
-    expect(tailEntryLossUsd({ side: 'short', entryPx: 50_000, stopPx: 51_500, sizeCoins: 0.02 })).toBeCloseTo(35.9, 6);
+    // Long: 0.02 * (1500 + 0.545% of 48,500 + 0.045% of 50,000). The short pays its exit costs on the higher stop price.
+    expect(tailEntryLossUsd({ side: 'long', entryPx: 50_000, stopPx: 48_500, sizeCoins: 0.02 })).toBeCloseTo(0.02 * (1500 + 264.325 + 22.5), 6);
+    expect(tailEntryLossUsd({ side: 'short', entryPx: 50_000, stopPx: 51_500, sizeCoins: 0.02 })).toBeCloseTo(0.02 * (1500 + 280.675 + 22.5), 6);
   });
   it('gives null for an unbounded entry', () => {
     expect(tailEntryLossUsd({ side: 'long', entryPx: 50_000, stopPx: null, sizeCoins: 0.02 })).toBeNull();
@@ -82,8 +83,8 @@ describe('loss and heat', () => {
   });
   it('prices a position from its mark, keeps a cost for a stop in profit, and prices unstopped size hard', () => {
     const pos: TailPosition = { coin: 'BTC', side: 'long', markPx: 52_000, stoppedSz: 0.02, stopPx: 50_500, unstoppedSz: 0 };
-    expect(tailPositionHeatUsd(pos)).toBeCloseTo(0.02 * (1500 + 52_000 * 0.00545), 6);
-    expect(tailPositionHeatUsd({ ...pos, side: 'short', stopPx: 50_500 })).toBeCloseTo(0.02 * 52_000 * 0.00545, 6);
+    expect(tailPositionHeatUsd(pos)).toBeCloseTo(0.02 * (1500 + 50_500 * 0.00545), 6);
+    expect(tailPositionHeatUsd({ ...pos, side: 'short', stopPx: 50_500 })).toBeCloseTo(0.02 * 50_500 * 0.00545, 6);
     expect(tailPositionHeatUsd({ ...pos, stoppedSz: 0, stopPx: null, unstoppedSz: 0.02 })).toBeCloseTo(0.02 * 52_000 * 0.3, 6);
     expect(tailPositionHeatUsd({ ...pos, stopPx: null })).toBe(Number.POSITIVE_INFINITY);
   });
@@ -94,13 +95,13 @@ describe('tailEntrySkip', () => {
   const starter = { side: 'long' as const, entryPx: 50_000, stopPx: 48_500, sizeCoins: 0.026 };
   const open = (over: Partial<TailEntryGateInput> = {}): TailEntryGateInput => ({
     lane: { coin: 'BTC', side: 'long' }, action: 'open', coin: 'BTC', rung: starter, equityUsd: 1000,
-    positions: [], pendingEntries: [], firedAdds: 0, campaignStartEquityUsd: null, ...over,
+    positions: [], pendingEntries: [], firedAdds: 0, campaignStartEquityUsd: null, otherCampaignLadderId: null, positionUpnlUsd: null, houseAddRiskUsd: null, ...over,
   });
   // The campaign after a rise to 54,000 with the stop moved to 52,000: equity 1104.
   const held: TailPosition = { coin: 'BTC', side: 'long', markPx: 54_000, stoppedSz: 0.026, stopPx: 52_000, unstoppedSz: 0 };
   const addRung = { side: 'long' as const, entryPx: 54_000, stopPx: 52_000, sizeCoins: 0.01 };
   const add = (over: Partial<TailEntryGateInput> = {}): TailEntryGateInput =>
-    open({ action: 'add', rung: addRung, equityUsd: 1104, positions: [held], campaignStartEquityUsd: 1000, ...over });
+    open({ action: 'add', rung: addRung, equityUsd: 1104, positions: [held], campaignStartEquityUsd: 1000, positionUpnlUsd: 104, houseAddRiskUsd: 72, ...over });
 
   it('passes a starter inside every limit', () => {
     expect(tailEntrySkip(open())).toBeNull();
@@ -114,8 +115,8 @@ describe('tailEntrySkip', () => {
   });
 
   it('caps the starter at 5% of equity with fees and slippage', () => {
-    expect(tailEntrySkip(open({ rung: { ...starter, sizeCoins: 0.0278 } }))).toBeNull(); // 49.90
-    expect(tailEntrySkip(open({ rung: { ...starter, sizeCoins: 0.0279 } }))).toMatch(/tail-starter-over-cap/); // 50.08
+    expect(tailEntrySkip(open({ rung: { ...starter, sizeCoins: 0.0279 } }))).toBeNull(); // 49.85
+    expect(tailEntrySkip(open({ rung: { ...starter, sizeCoins: 0.028 } }))).toMatch(/tail-starter-over-cap/); // 50.03
   });
 
   it('allows one campaign at a time: any BTC, ETH or SOL position blocks an open', () => {
@@ -128,7 +129,7 @@ describe('tailEntrySkip', () => {
   it('counts pending entry rungs in the 10% heat cap', () => {
     const pending = { side: 'long' as const, entryPx: 2000, stopPx: 1940, sizeCoins: 0.7 }; // 0.7 * (60 + 10 + 1.8) = 50.26
     expect(tailEntrySkip(open({ pendingEntries: [pending] }))).toBeNull(); // 46.67 + 50.26 = 96.93
-    expect(tailEntrySkip(open({ pendingEntries: [pending, { ...pending, sizeCoins: 0.05 }] }))).toMatch(/tail-heat-exceeded/);
+    expect(tailEntrySkip(open({ pendingEntries: [pending, { ...pending, sizeCoins: 0.1 }] }))).toMatch(/tail-heat-exceeded/);
     expect(tailEntrySkip(open({ pendingEntries: [{ ...pending, stopPx: null }] }))).toMatch(/cannot-verify-tail-heat/);
   });
 
@@ -154,8 +155,8 @@ describe('tailEntrySkip', () => {
     // Stop still at the original 48,500: position heat 0.026 * (5500 + 294.3) = 150.65.
     expect(tailEntrySkip(add({ positions: [{ ...held, stopPx: 48_500 }] }))).toMatch(/tail-campaign-loss-over-cap/);
     // Boundary: loss from start = 1000 - (equity - 82.84). Equity 1032.84 gives exactly 50.
-    expect(tailEntrySkip(add({ equityUsd: 1032.85 }))).toBeNull();
-    expect(tailEntrySkip(add({ equityUsd: 1032.8 }))).toMatch(/tail-campaign-loss-over-cap/);
+    expect(tailEntrySkip(add({ equityUsd: 1032.5 }))).toBeNull();
+    expect(tailEntrySkip(add({ equityUsd: 1032.4 }))).toMatch(/tail-campaign-loss-over-cap/);
   });
 
   it('refuses a third add, an add with no recorded start, no position, or an unstopped position', () => {
@@ -165,6 +166,16 @@ describe('tailEntrySkip', () => {
     expect(tailEntrySkip(add({ positions: [] }))).toMatch(/cannot-verify-tail-campaign/);
     expect(tailEntrySkip(add({ positions: [{ ...held, side: 'short' }] }))).toMatch(/cannot-verify-tail-campaign/);
     expect(tailEntrySkip(add({ positions: [{ ...held, stoppedSz: 0.02, unstoppedSz: 0.006 }] }))).toMatch(/tail-add-unstopped/);
+  });
+
+  it('refuses an open while another armed tail ladder has a fired open', () => {
+    expect(tailEntrySkip(open({ otherCampaignLadderId: 'abcdef12-0000' }))).toMatch(/tail-campaign-active \(tail ladder abcdef12/);
+  });
+
+  it('keeps an add pending when open profit does not cover it in the house model', () => {
+    expect(tailEntrySkip(add({ positionUpnlUsd: 71 }))).toMatch(/tail-add-not-covered/);
+    expect(tailEntrySkip(add({ positionUpnlUsd: null }))).toMatch(/tail-add-not-covered/);
+    expect(tailEntrySkip(add({ houseAddRiskUsd: null }))).toMatch(/tail-add-not-covered/);
   });
 
   it('keeps the contract values', () => {

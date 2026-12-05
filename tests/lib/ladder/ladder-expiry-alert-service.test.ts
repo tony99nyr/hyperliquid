@@ -34,7 +34,7 @@ const ladder: LadderWithRungs = {
 
 let unstamped: boolean;
 let queries: Array<{ update: ReturnType<typeof vi.fn>; in: ReturnType<typeof vi.fn> }>;
-let fireRows: Array<{ rung_id: string }>;
+let fireRows: Array<{ rung_id: string; dedupe_key?: string }>;
 let fireFilters: unknown[][];
 let fireError: { message: string } | null;
 beforeEach(() => {
@@ -139,6 +139,14 @@ describe('runExpiryAlerts residual', () => {
     expect(fireFilters).toContainEqual(['rung_id', ['r1']]);
     expect(summary.alerted).toEqual([ladder.id]);
     expect(sendDiscord.mock.calls[0][0]).toMatch(/BTC short 0\.2 coins/);
+  });
+
+  it('does not read a tail lane claim marker as a fire of the rung', async () => {
+    fireRows = [{ rung_id: 'r1', dedupe_key: 'tail-open:1888888' }];
+    listLaddersWithRungs.mockImplementation(async (status: string) => status === 'expired' ? [neverFired(settledAt())] : []);
+    const summary = await runExpiryAlerts();
+    expect(summary.alerted).toEqual([]);
+    expect(sendDiscord).not.toHaveBeenCalled();
   });
 
   it('stamps nothing quietly when the fire ledger is unreadable', async () => {

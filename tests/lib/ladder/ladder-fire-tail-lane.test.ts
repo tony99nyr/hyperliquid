@@ -73,6 +73,11 @@ const listLaddersWithRungs = vi.fn();
 const outcomeFires = vi.fn();
 vi.mock('@/lib/ladder/ladder-crud-service', () => ({ listLaddersWithRungs: (...a: unknown[]) => listLaddersWithRungs(...a) }));
 vi.mock('@/lib/ladder/ladder-outcome-service', () => ({ outcomeFires: (...a: unknown[]) => outcomeFires(...a) }));
+const prevClaim = vi.fn();
+const insertClaim = vi.fn();
+vi.mock('@/lib/cockpit/supabase-server', () => ({
+  getServiceRoleClient: () => ({ from: () => ({ select: () => ({ in: () => prevClaim() }), upsert: () => ({ select: () => insertClaim() }) }) }),
+}));
 
 import { performLadderRungFire } from '@/lib/ladder/ladder-fire-service';
 import { buildPreconditionSnapshot, hashPreconditionSnapshot } from '@/lib/ladder/ladder-risk-business-logic';
@@ -80,13 +85,13 @@ import { buildPreconditionSnapshot, hashPreconditionSnapshot } from '@/lib/ladde
 const NOW = 1_700_000_000_000;
 const TITLE = 'BTC tail-campaign long: CPI miss';
 
-// Starter: $40 at a 3% stop on BTC 50,000 = 0.02667 BTC. Lane loss 0.02667 * 1795 = $47.87.
-// The house heat model prices the same rung at about $169, far over 10% of $1,000.
+// Starter: $36 at a 3% stop on BTC 50,000 = 0.024 BTC. Lane loss with a 50,255 worst fill: $49.01.
+// The house heat model prices the same rung at about $152, far over 10% of $1,000.
 function rung(over: Partial<LadderRung> = {}): LadderRung {
   return {
     id: 'r1', ladderId: 'L1', seq: 1, coin: 'BTC', side: 'long', action: 'open',
     triggerKind: 'price_above', triggerPx: 50_000, triggerMeta: null,
-    sizeCoins: null, reduceFrac: null, riskUsd: 40, stopFrac: 0.03, leverage: 3, stopPx: null, targetPx: null,
+    sizeCoins: null, reduceFrac: null, riskUsd: 36, stopFrac: 0.03, leverage: 3, stopPx: null, targetPx: null,
     status: 'pending', cloid: 'L1:r1', ...over,
   };
 }
@@ -100,7 +105,7 @@ function ladder(over: Partial<LadderWithRungs> = {}, rungs: LadderRung[] = [rung
   };
 }
 const breaker = (equityUsd: number, dayStartEquityUsd = equityUsd, blockNewEntries = false) =>
-  ({ blockNewEntries, reason: blockNewEntries ? 'daily loss' : 'ok', tripped: blockNewEntries, equityUsd, peakEquityUsd: 2000, dayStartEquityUsd });
+  ({ blockNewEntries, reason: blockNewEntries ? 'daily loss' : 'ok', tripped: blockNewEntries, equityUsd, peakEquityUsd: 2000, dayStartEquityUsd, stateVerified: true });
 const fire = () => performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
 
 beforeEach(() => {
@@ -112,6 +117,8 @@ beforeEach(() => {
   getLadderWithRungs.mockResolvedValue(ladder());
   listLaddersWithRungs.mockImplementation(async () => [await getLadderWithRungs()]);
   outcomeFires.mockResolvedValue([]);
+  prevClaim.mockResolvedValue({ data: [], error: null });
+  insertClaim.mockResolvedValue({ data: [{ id: 'c1' }], error: null });
   claimRungFire.mockResolvedValue({ claimed: true, fireId: 'f1' });
   markFireOutcome.mockResolvedValue(undefined);
   setRungStatus.mockResolvedValue(undefined);
@@ -140,7 +147,7 @@ describe('performLadderRungFire: tail lane open', () => {
   it('fires a 5% starter that the house heat gate refuses, and records the starting equity', async () => {
     const res = await fire();
     expect(res.fired).toBe(true);
-    expect(executeIntent).toHaveBeenCalledWith(expect.anything(), { forcePaper: false });
+    expect(executeIntent).toHaveBeenCalledWith(expect.objectContaining({ limitPx: expect.closeTo(50_250, 6) }), { forcePaper: false });
     const detail = JSON.parse(markFireOutcome.mock.calls.find((call) => call[1] === 'filled')![2] as string);
     expect(detail).toMatchObject({ stopOid: 501, campaignStartEquityUsd: 1000 });
   });
@@ -160,6 +167,8 @@ describe('performLadderRungFire: tail lane open', () => {
     getLadderWithRungs.mockResolvedValue(ladder({ title: 'BTC breakout long' }));
     expect((await fire()).fired).toBe(true);
     expect(markFireOutcome.mock.calls.find((call) => call[1] === 'filled')![2]).not.toMatch(/campaignStartEquityUsd/);
+    expect(executeIntent.mock.calls[0][0].limitPx).toBeUndefined();
+    expect(insertClaim).not.toHaveBeenCalled();
     checkCircuitBreaker.mockResolvedValue(breaker(9400, 10_000, true));
     expect((await fire()).skipped).toMatch(/^circuit-breaker/);
   });
@@ -177,7 +186,7 @@ describe('performLadderRungFire: tail lane open', () => {
 
   it('pauses at $500 until TAIL_LANE_PAUSE_REVIEWED is exactly true, and stops below $100 whatever the flag', async () => {
     checkCircuitBreaker.mockResolvedValue(breaker(480));
-    getLadderWithRungs.mockResolvedValue(ladder({}, [rung({ riskUsd: 18 })]));
+    getLadderWithRungs.mockResolvedValue(ladder({}, [rung({ riskUsd: 16 })]));
     expect((await fire()).skipped).toMatch(/tail-lane-paused/);
     process.env.TAIL_LANE_PAUSE_REVIEWED = '1';
     expect((await fire()).skipped).toMatch(/tail-lane-paused/);
@@ -194,7 +203,7 @@ describe('performLadderRungFire: tail lane open', () => {
   });
 
   it('refuses a starter over 5% of equity', async () => {
-    getLadderWithRungs.mockResolvedValue(ladder({}, [rung({ riskUsd: 50 })])); // lane loss $59.83
+    getLadderWithRungs.mockResolvedValue(ladder({}, [rung({ riskUsd: 50 })])); // lane loss $67.90
     expect((await fire()).skipped).toMatch(/tail-starter-over-cap/);
     expect(claimRungFire).not.toHaveBeenCalled();
   });
@@ -207,7 +216,7 @@ describe('performLadderRungFire: tail lane open', () => {
 
   it('counts the pending entry of another lane in the heat, and not that of another tail ladder', async () => {
     const other = (title: string): LadderWithRungs => ({ ...ladder({ id: 'L2', title }, [rung({ id: 'x1', ladderId: 'L2', coin: 'ETH', triggerPx: 2000, riskUsd: 45, stopFrac: 0.03 })]) });
-    listLaddersWithRungs.mockResolvedValue([ladder(), other('ETH breakout long')]); // 47.87 + 53.85 > 100
+    listLaddersWithRungs.mockResolvedValue([ladder(), other('ETH breakout long')]); // 48.89 + 61.11 > 100
     expect((await fire()).skipped).toMatch(/tail-heat-exceeded/);
     expect(claimRungFire).not.toHaveBeenCalled();
     listLaddersWithRungs.mockResolvedValue([ladder(), other('ETH tail-campaign long')]);
@@ -218,7 +227,7 @@ describe('performLadderRungFire: tail lane open', () => {
 
   it('counts its own pending adds in the heat', async () => {
     const withAdds = [rung(), rung({ id: 'a1', seq: 2, action: 'add', triggerPx: 54_000, riskUsd: 25 }), rung({ id: 'a2', seq: 3, action: 'add', triggerPx: 56_000, riskUsd: 25 })];
-    getLadderWithRungs.mockResolvedValue(ladder({}, withAdds, [])); // 47.87 + 2 * 29.92 > 100
+    getLadderWithRungs.mockResolvedValue(ladder({}, withAdds, [])); // 48.89 + 2 * 33.95 > 100
     expect((await fire()).skipped).toMatch(/tail-heat-exceeded/);
   });
 
@@ -281,9 +290,75 @@ describe('performLadderRungFire: tail lane add', () => {
     expect(claimRungFire).not.toHaveBeenCalled();
   });
 
+  it('keeps an add pending when open profit does not cover it in the house model', async () => {
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ ...position, unrealizedPnl: 40 }] });
+    expect((await fire()).skipped).toMatch(/tail-add-not-covered/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
   it('refuses a third add', async () => {
     const done = (id: string, seq: number) => rung({ id, seq, action: 'add', status: 'fired', triggerPx: 52_000 });
     getLadderWithRungs.mockResolvedValue(ladder({}, [fired, done('a1', 2), done('a2', 3), addRung], live));
     expect((await fire()).skipped).toMatch(/tail-max-adds/);
+  });
+});
+
+describe('performLadderRungFire: tail lane round-1 review fixes', () => {
+  it('refuses an entry when the breaker state was not read and stored', async () => {
+    checkCircuitBreaker.mockResolvedValue({ ...breaker(1000), stateVerified: false });
+    expect((await fire()).skipped).toMatch(/cannot-verify-tail-lane: the day-start equity is not verified/);
+    checkCircuitBreaker.mockResolvedValue({ ...breaker(1000), stateVerified: undefined });
+    expect((await fire()).skipped).toMatch(/cannot-verify-tail-lane/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('lets only one tail open take the lane claim of a candle, and waits one candle after another ladder', async () => {
+    insertClaim.mockResolvedValue({ data: [], error: null });
+    expect((await fire()).skipped).toMatch(/tail-campaign-active \(another tail open holds the lane claim/);
+    insertClaim.mockResolvedValue({ data: [{ id: 'c1' }], error: null });
+    prevClaim.mockResolvedValue({ data: [{ ladder_id: 'L9' }], error: null });
+    expect((await fire()).skipped).toMatch(/tail-campaign-active \(another tail open holds the lane claim/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+    prevClaim.mockResolvedValue({ data: [{ ladder_id: 'L1' }], error: null });
+    expect((await fire()).fired).toBe(true);
+  });
+
+  it('skips when the lane claim cannot be read or written', async () => {
+    prevClaim.mockResolvedValue({ data: null, error: { message: 'db down' } });
+    expect((await fire()).skipped).toBe('cannot-verify-tail-campaign: tail lane claim read failed: db down');
+    prevClaim.mockResolvedValue({ data: [], error: null });
+    insertClaim.mockResolvedValue({ data: null, error: { message: 'db down' } });
+    expect((await fire()).skipped).toBe('cannot-verify-tail-campaign: tail lane claim failed: db down');
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('refuses an open while another armed tail ladder has a fired open', async () => {
+    const other = ladder({ id: 'L2aaaaaa', title: 'ETH tail-campaign long' }, [rung({ id: 'x1', ladderId: 'L2aaaaaa', coin: 'ETH', status: 'fired' })]);
+    listLaddersWithRungs.mockResolvedValue([ladder(), other]);
+    expect((await fire()).skipped).toMatch(/tail-campaign-active \(tail ladder L2aaaaaa/);
+    expect(insertClaim).not.toHaveBeenCalled();
+  });
+
+  it('refuses an open when another armed tail ladder has a filled open fire and a rung still marked pending', async () => {
+    const other = ladder({ id: 'L2aaaaaa', title: 'ETH tail-campaign long' }, [rung({ id: 'x1', ladderId: 'L2aaaaaa', coin: 'ETH' })]);
+    listLaddersWithRungs.mockResolvedValue([ladder(), other]);
+    outcomeFires.mockResolvedValue([{ ladderId: 'L2aaaaaa', rungId: 'x1', status: 'filled', detail: null, firedAt: NOW - 1 }]);
+    expect((await fire()).skipped).toMatch(/tail-campaign-active \(tail ladder L2aaaaaa/);
+    outcomeFires.mockResolvedValue([{ ladderId: 'L2aaaaaa', rungId: 'x1', status: 'failed', detail: null, firedAt: NOW - 1 }]);
+    expect((await fire()).fired).toBe(true);
+  });
+
+  it('skips when a held position has no fresh mark', async () => {
+    fetchClearinghouseState.mockResolvedValue({ stale: false, positionsListed: true, positions: [{ coin: 'DOGE', side: 'long', size: 100, entryPx: 0.1 }] });
+    expect((await fire()).skipped).toBe('cannot-verify-heat: no fresh mark for the held DOGE position');
+    expect(claimRungFire).not.toHaveBeenCalled();
+  });
+
+  it('pages the operator when the starting equity cannot be recorded', async () => {
+    markFireOutcome.mockRejectedValue(new Error('db down'));
+    const res = await fire();
+    expect(res.fired).toBe(true);
+    expect(markFireOutcome).toHaveBeenCalledTimes(2);
+    expect(writeAnalysisLog).toHaveBeenCalledWith(expect.objectContaining({ severity: 'danger', message: expect.stringMatching(/starting equity was not recorded/) }));
   });
 });

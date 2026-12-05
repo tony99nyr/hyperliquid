@@ -76,6 +76,8 @@ export interface CircuitBreakerStatus extends CircuitBreakerDecision {
   equityUsd: number;
   peakEquityUsd: number;
   dayStartEquityUsd: number;
+  /** True when the peak and day-start state was read and stored without an error. */
+  stateVerified: boolean;
 }
 
 /**
@@ -133,7 +135,7 @@ export async function checkCircuitBreaker(scope = 'scout', now: number = Date.no
   // — the fire path treats that as skip-don't-fire (fail closed).
   const equityUsd = scope === 'live' ? await computeLiveEquity() : await computeScoutEquity();
 
-  const { data: row } = await client.from('circuit_breaker_state').select('*').eq('scope', scope).maybeSingle();
+  const { data: row, error: readError } = await client.from('circuit_breaker_state').select('*').eq('scope', scope).maybeSingle();
   const prev: CircuitBreakerState | null = row
     ? {
         peakEquityUsd: Number((row as { peak_equity_usd: number }).peak_equity_usd),
@@ -145,8 +147,12 @@ export async function checkCircuitBreaker(scope = 'scout', now: number = Date.no
   const state = rollCircuitBreakerState(prev, equityUsd, now);
   const decision = evaluateCircuitBreaker({ equityUsd, dayStartEquityUsd: state.dayStartEquityUsd, peakEquityUsd: state.peakEquityUsd }, getCircuitBreakerConfig());
 
+  // stateVerified: the carried state was read and stored. When it is false, the day-start
+  // equity can be this reading, and a daily loss then reads as zero. The scout and house
+  // callers keep their earlier behaviour; the tail lane refuses an entry on false.
+  let stateVerified = !readError;
   try {
-    await client.from('circuit_breaker_state').upsert(
+    const { error: writeError } = await client.from('circuit_breaker_state').upsert(
       {
         scope,
         equity_usd: equityUsd,
@@ -160,9 +166,10 @@ export async function checkCircuitBreaker(scope = 'scout', now: number = Date.no
       },
       { onConflict: 'scope' },
     );
+    if (writeError) stateVerified = false;
   } catch {
-    /* best-effort persistence — the decision is still returned */
+    stateVerified = false; // best-effort persistence: the decision is still returned
   }
 
-  return { ...decision, equityUsd, peakEquityUsd: state.peakEquityUsd, dayStartEquityUsd: state.dayStartEquityUsd };
+  return { ...decision, equityUsd, peakEquityUsd: state.peakEquityUsd, dayStartEquityUsd: state.dayStartEquityUsd, stateVerified };
 }
