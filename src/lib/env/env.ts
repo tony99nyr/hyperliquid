@@ -14,7 +14,6 @@
  *   - HL_SUPABASE_URL / SUPABASE_URL                       server-only project URL
  *   - NEXT_PUBLIC_HL_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL  public project URL (browser bundle)
  *   - NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY              public publishable key (RLS select-only); the browser reads only this kind
- *   - NEXT_PUBLIC_HL_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY  legacy JWT anon key, turned off; no code reads it
  *   - HL_SUPABASE_SECRET_KEY                               SERVER ONLY (bypasses RLS), read first
  *   - HL_SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SERVICE_ROLE_KEY  SERVER ONLY legacy JWT fallback
  * The server client (supabase-server.ts) reads the HL_-prefixed URL + service
@@ -60,10 +59,8 @@ const envSchema = z.object({
 
   // Supabase (public — safe in the browser bundle). HL_-prefixed names first.
   NEXT_PUBLIC_HL_SUPABASE_URL: z.string().url().optional(),
-  NEXT_PUBLIC_HL_SUPABASE_ANON_KEY: z.string().min(1).optional(),
   NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
 
   // Supabase service role (SERVER ONLY — never ship to client).
   HL_SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
@@ -196,10 +193,8 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): CockpitEnv
     HL_SUPABASE_URL: source.HL_SUPABASE_URL,
     SUPABASE_URL: source.SUPABASE_URL,
     NEXT_PUBLIC_HL_SUPABASE_URL: source.NEXT_PUBLIC_HL_SUPABASE_URL,
-    NEXT_PUBLIC_HL_SUPABASE_ANON_KEY: source.NEXT_PUBLIC_HL_SUPABASE_ANON_KEY,
     NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY: source.NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY,
     NEXT_PUBLIC_SUPABASE_URL: source.NEXT_PUBLIC_SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: source.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     HL_SUPABASE_SERVICE_ROLE_KEY: source.HL_SUPABASE_SERVICE_ROLE_KEY,
     HL_SUPABASE_SECRET_KEY: source.HL_SUPABASE_SECRET_KEY,
     SUPABASE_SERVICE_ROLE_KEY: source.SUPABASE_SERVICE_ROLE_KEY,

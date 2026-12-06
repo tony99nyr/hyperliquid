@@ -1,68 +1,92 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// p59: the legacy JWT keys are turned off. The browser must read only the
-// publishable key (Next inlines each name it reads into the client JS), and the
-// server must read the new secret key before the legacy service-role JWT.
+import { resolveSupabaseServerUrl, resolveSupabaseServiceKey } from '@/lib/cockpit/supabase-env';
 
-const createClient = vi.fn((_url: string, _key: string) => ({}));
-vi.mock('@supabase/supabase-js', () => ({ createClient: (url: string, key: string) => createClient(url, key) }));
+// p59: the legacy JWT keys are turned off. The browser must read only the
+// publishable key (Next inlines each NEXT_PUBLIC name the code reads into the
+// client JS), and the server must read the new secret key first.
 
 const URL = 'https://example.supabase.co';
 
-beforeEach(() => {
-  vi.resetModules();
-  createClient.mockClear();
-});
-afterEach(() => vi.unstubAllEnvs());
-
-function stubOnly(vars: Record<string, string>) {
-  for (const name of [
-    'NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL',
-    'NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_ANON_KEY',
-    'NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_PUBLISHABLE_KEY',
-    'NEXT_PUBLIC_HL_SUPABASE_ANON_KEY',
-    'NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY',
-    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-    'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-    'HL_TRADERS_SUPABASE_URL',
-    'HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY',
-    'HL_TRADERS_SUPABASE_SECRET_KEY',
-    'HL_SUPABASE_SERVICE_ROLE_KEY',
-    'HL_SUPABASE_SECRET_KEY',
-    'SUPABASE_SERVICE_ROLE_KEY',
-  ]) {
-    vi.stubEnv(name, vars[name] ?? undefined);
-  }
-}
-
 describe('browser client key', () => {
-  it('uses the publishable key and ignores the legacy anon key', async () => {
-    stubOnly({
-      NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL: URL,
-      NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_ANON_KEY: 'legacy-anon-jwt',
-      NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_PUBLISHABLE_KEY: 'sb_publishable_x',
-    });
+  const createClient = vi.fn((_url: string, _key: string) => ({}));
+
+  beforeEach(() => {
+    vi.resetModules();
+    createClient.mockClear();
+    vi.doMock('@supabase/supabase-js', () => ({ createClient: (url: string, key: string) => createClient(url, key) }));
+    for (const name of [
+      'NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL',
+      'NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_PUBLISHABLE_KEY',
+      'NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY',
+      'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+    ]) {
+      vi.stubEnv(name, '');
+    }
+    vi.stubEnv('NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL', URL);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock('@supabase/supabase-js');
+  });
+
+  it('uses the first publishable key that is not empty', async () => {
+    vi.stubEnv('NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_x');
     const { getBrowserClient } = await import('@/lib/cockpit/supabase-browser');
     getBrowserClient();
     expect(createClient).toHaveBeenCalledWith(URL, 'sb_publishable_x');
   });
 
   it('refuses to start with only a legacy anon key', async () => {
-    stubOnly({ NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL: URL, NEXT_PUBLIC_HL_SUPABASE_ANON_KEY: 'legacy-anon-jwt' });
+    vi.stubEnv('NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_ANON_KEY', 'legacy-anon-jwt');
     const { getBrowserClient } = await import('@/lib/cockpit/supabase-browser');
     expect(() => getBrowserClient()).toThrow(/PUBLISHABLE_KEY/);
   });
 });
 
-describe('service-role client key', () => {
-  it('uses the secret key before the legacy service-role JWT', async () => {
-    stubOnly({
-      HL_TRADERS_SUPABASE_URL: URL,
-      HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt',
-      HL_TRADERS_SUPABASE_SECRET_KEY: 'sb_secret_x',
+describe('no source file reads a Supabase key that must not reach the browser', () => {
+  // Next inlines every process.env.NEXT_PUBLIC_* read, whatever its place in a
+  // fallback chain. A legacy anon or a secret key name here would leak again.
+  function files(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const full = path.join(dir, name);
+      return statSync(full).isDirectory() ? files(full) : /\.(ts|tsx)$/.test(name) ? [full] : [];
     });
-    const { getServiceRoleClient } = await import('@/lib/cockpit/supabase-server');
-    getServiceRoleClient();
-    expect(createClient).toHaveBeenCalledWith(URL, 'sb_secret_x');
+  }
+
+  it('finds no NEXT_PUBLIC anon, service-role or secret key read under src', () => {
+    const bad = files(path.resolve(__dirname, '../../../src')).filter((file) =>
+      /process\.env\.NEXT_PUBLIC_\w*(ANON_KEY|SERVICE_ROLE|SECRET)/.test(readFileSync(file, 'utf8')),
+    );
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('resolveSupabaseServiceKey', () => {
+  it('uses the secret key before the legacy service-role JWT, with no warning', () => {
+    const warn = vi.fn();
+    const key = resolveSupabaseServiceKey(
+      { HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt', HL_SUPABASE_SECRET_KEY: 'sb_secret_x' },
+      warn,
+    );
+    expect(key).toBe('sb_secret_x');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('skips an empty secret key value', () => {
+    expect(resolveSupabaseServiceKey({ HL_TRADERS_SUPABASE_SECRET_KEY: '', HL_SUPABASE_SECRET_KEY: 'sb_secret_x' })).toBe('sb_secret_x');
+  });
+
+  it('falls back to a legacy JWT with a warning that names the fix', () => {
+    const warn = vi.fn();
+    expect(resolveSupabaseServiceKey({ HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt' }, warn)).toBe('legacy-service-jwt');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('HL_TRADERS_SUPABASE_SECRET_KEY'));
+  });
+
+  it('returns undefined with no key, and the URL skips empty values', () => {
+    expect(resolveSupabaseServiceKey({})).toBeUndefined();
+    expect(resolveSupabaseServerUrl({ HL_TRADERS_SUPABASE_URL: '', HL_SUPABASE_URL: URL })).toBe(URL);
   });
 });

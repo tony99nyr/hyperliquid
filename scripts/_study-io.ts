@@ -10,6 +10,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseCandleSnapshot } from '@/lib/hyperliquid/candle-service-business-logic';
 import type { PriceCandle } from '@/types/trading-core';
+import { resolveSupabaseServerUrl, resolveSupabaseServiceKey } from '@/lib/cockpit/supabase-env';
 
 export const STUDY_CACHE_ROOT = path.resolve('data/backups/hyperliquid-study');
 const HL_INFO_URL = 'https://api.hyperliquid.xyz/info';
@@ -22,15 +23,9 @@ export function loadStudyEnv(): void {
   try { process.loadEnvFile('.env.local'); } catch { /* env may already be set */ }
 }
 
-function firstEnv(...names: string[]): string | undefined {
-  return names.map((name) => process.env[name]).find((value) => value !== undefined && value !== '');
-}
-
 export function supabaseConfig(): { url: string; key: string } {
-  const url = firstEnv('HL_TRADERS_SUPABASE_URL', 'HL_SUPABASE_URL', 'NEXT_PUBLIC_HL_SUPABASE_URL',
-    'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
-  const key = firstEnv('HL_TRADERS_SUPABASE_SECRET_KEY', 'HL_SUPABASE_SECRET_KEY',
-    'HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY', 'HL_SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY');
+  const url = resolveSupabaseServerUrl();
+  const key = resolveSupabaseServiceKey();
   if (!url || !key) {
     throw new Error('Set HL_TRADERS_SUPABASE_URL and HL_TRADERS_SUPABASE_SECRET_KEY (or an accepted fallback) in .env.local');
   }

@@ -50,7 +50,7 @@ Reads the **repo's** env (`.env.local` — `pnpm env:pull`). Needs the same Supa
 service-role keys the cockpit uses (the new project's `HL_TRADERS_*`):
 
 - `HL_TRADERS_SUPABASE_URL` (or `HL_SUPABASE_URL` fallback)
-- `HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY` (or `..._SECRET_KEY`)
+- `HL_TRADERS_SUPABASE_SECRET_KEY` (the legacy `..._SERVICE_ROLE_KEY` JWT is turned off)
 
 Optional dead-man's switch: set `HEALTHCHECKS_RESEARCH_WORKER_URL` in this dir's
 `.env` and the watchdog pings it (`/fail` on a restart).

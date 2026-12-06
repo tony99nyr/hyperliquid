@@ -35,8 +35,8 @@ export function getBrowserClient(): SupabaseClient {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??
     process.env.HL_SUPABASE_URL;
   const publishableKey =
-    process.env.NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_PUBLISHABLE_KEY ??
-    process.env.NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY ??
+    process.env.NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !publishableKey) {
     throw new Error(

@@ -17,7 +17,7 @@ jobs:
     env:
       TRADING_MODE: paper
       HL_SUPABASE_URL: https://example.supabase.co
-      HL_SUPABASE_SERVICE_ROLE_KEY: ci-dummy-service-role-key
+      HL_SUPABASE_SECRET_KEY: ci-dummy-secret-key
       NEXT_PUBLIC_HL_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY: ci-dummy-publishable-key
       ADMIN_PIN: ci-dummy-pin

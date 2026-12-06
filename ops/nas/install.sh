@@ -170,11 +170,11 @@ preflight() {
 
   [ -f .env.local ] && pass ".env.local present" || fail ".env.local missing (copy it from the office box)"
   if has_key HL_TRADERS_SUPABASE_URL || has_key HL_SUPABASE_URL || has_key SUPABASE_URL; then pass "Supabase URL set"; else fail "no Supabase URL in .env.local"; fi
-  if has_key HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY || has_key HL_SUPABASE_SERVICE_ROLE_KEY || has_key SUPABASE_SERVICE_ROLE_KEY \
-     || has_key HL_TRADERS_SUPABASE_SECRET_KEY || has_key HL_SUPABASE_SECRET_KEY; then
-    pass "Supabase service-role key set"
+  # The legacy service-role JWT is turned off in Supabase (p59), so only the new secret key counts.
+  if has_key HL_TRADERS_SUPABASE_SECRET_KEY || has_key HL_SUPABASE_SECRET_KEY; then
+    pass "Supabase secret key set"
   else
-    fail "no Supabase service-role key in .env.local"
+    fail "no HL_TRADERS_SUPABASE_SECRET_KEY in .env.local (the legacy SERVICE_ROLE_KEY JWT no longer works; run pnpm env:pull)"
   fi
   if has_key DISCORD_WEBHOOK_URL; then pass "DISCORD_WEBHOOK_URL set"; else fail "DISCORD_WEBHOOK_URL missing from .env.local (retro reminder, scout alerts)"; fi
   if has_key AUTO_EXIT_CRON_SECRET || grep -q '^AUTO_EXIT_CRON_SECRET=' "$SCOUT_ENV" 2>/dev/null; then

@@ -9,6 +9,7 @@
  *   flags: --since 2026-08-01 (split-out window for the "since" block, default 2026-08-01)
  */
 import { writeFileSync } from 'node:fs';
+import { resolveSupabaseServerUrl, resolveSupabaseServiceKey } from '@/lib/cockpit/supabase-env';
 import {
   buildRoundTrips, attributeTrips, summarise, groupStats, monthKey, reconcile, straddleReport,
   scoutLaneStats, removeLargestCluster,
@@ -60,8 +61,8 @@ async function allFunding(user: string): Promise<FundingRow[]> {
   return out;
 }
 
-const SB_URL = process.env.HL_TRADERS_SUPABASE_URL ?? '';
-const SB_KEY = process.env.HL_TRADERS_SUPABASE_SECRET_KEY ?? process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ?? '';
+const SB_URL = resolveSupabaseServerUrl() ?? '';
+const SB_KEY = resolveSupabaseServiceKey() ?? '';
 
 /** Paged GET select. Read-only by construction: the only verb used is GET. */
 async function select<T>(table: string, query = ''): Promise<T[]> {

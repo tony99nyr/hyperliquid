@@ -131,8 +131,9 @@ up on their next run. Check a daemon: `readlink /proc/$(cat <service>.pid)/exe`.
 The service reads the **repo's** env (`.env.local` — run `pnpm env:pull`). It
 needs the Supabase service-role keys the cockpit already uses:
 
-- `HL_SUPABASE_URL` (or `SUPABASE_URL`)
-- `HL_SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`)
+- `HL_TRADERS_SUPABASE_URL` (or `HL_SUPABASE_URL`)
+- `HL_TRADERS_SUPABASE_SECRET_KEY` (or `HL_SUPABASE_SECRET_KEY`). The legacy
+  `*_SERVICE_ROLE_KEY` JWT is turned off; `src/lib/cockpit/supabase-env.ts` has the full name order.
 
 Optional, for the watchdog dead-man's switch (set in `services/trader-watch/.env`):
 

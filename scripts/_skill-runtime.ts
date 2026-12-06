@@ -17,6 +17,7 @@ import { stdin, stdout } from 'node:process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PendingActionProposal } from '@/types/cockpit';
+import { resolveSupabaseServerUrl, resolveSupabaseServiceKey } from '@/lib/cockpit/supabase-env';
 
 /** Parse `--key value` / `--flag` argv into a record. */
 export function parseArgs(argv: string[]): Record<string, string | boolean> {
@@ -124,24 +125,12 @@ export async function requireConfirmation(
 }
 
 /**
- * Is the server-side Supabase service-role client configured? Mirrors the env
- * resolution in supabase-server.ts. When false (headless scripts with no DB) the
+ * Is the server-side Supabase service-role client configured? Uses the same env
+ * resolution as supabase-server.ts. When false (headless scripts with no DB) the
  * approval gate falls back to the terminal confirmation so scripts still run.
  */
 function isSupabaseConfigured(): boolean {
-  const url =
-    process.env.HL_TRADERS_SUPABASE_URL ??
-    process.env.HL_SUPABASE_URL ??
-    process.env.NEXT_PUBLIC_HL_SUPABASE_URL ??
-    process.env.SUPABASE_URL ??
-    process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.HL_TRADERS_SUPABASE_SECRET_KEY ??
-    process.env.HL_SUPABASE_SECRET_KEY ??
-    process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ??
-    process.env.HL_SUPABASE_SERVICE_ROLE_KEY ??
-    process.env.SUPABASE_SERVICE_ROLE_KEY;
-  return Boolean(url && key);
+  return Boolean(resolveSupabaseServerUrl() && resolveSupabaseServiceKey());
 }
 
 export interface RequireApprovalInput {
