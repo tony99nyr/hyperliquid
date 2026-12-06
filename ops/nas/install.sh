@@ -63,11 +63,12 @@ summary() {
 
 # --- helpers -----------------------------------------------------------------
 
-# has_key NAME: the key has a value in the environment or in .env.local.
+# has_key NAME: the key has a value in the environment or in .env.local. A
+# quoted empty value ("" or '') does not count.
 has_key() {
   eval "v=\${$1:-}"
   [ -n "$v" ] && return 0
-  grep -q "^$1=..*" .env.local 2>/dev/null
+  grep -Eq "^$1=[\"']?[^\"'[:space:]]" .env.local 2>/dev/null
 }
 
 # cron_replace TAG LINES: drop every crontab line that ends in TAG, then append LINES.

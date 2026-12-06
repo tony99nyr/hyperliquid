@@ -38,15 +38,15 @@ let warnedLegacy = false;
 
 /**
  * The service-role key: the secret key, else a legacy service-role JWT with a
- * warning (once per process), else undefined.
+ * warning, else undefined. The default console warning comes once per process.
  */
-export function resolveSupabaseServiceKey(env: Env = process.env, warn: (line: string) => void = console.warn): string | undefined {
+export function resolveSupabaseServiceKey(env: Env = process.env, warn?: (line: string) => void): string | undefined {
   const secret = firstSet(env, SECRET_KEY_NAMES);
   if (secret) return secret;
   const legacy = firstSet(env, LEGACY_SERVICE_ROLE_NAMES);
-  if (legacy && !warnedLegacy) {
-    warnedLegacy = true;
-    warn('[supabase] using a legacy service-role JWT: set HL_TRADERS_SUPABASE_SECRET_KEY. The legacy JWT keys are turned off in Supabase (p59).');
+  if (legacy && (warn || !warnedLegacy)) {
+    if (!warn) warnedLegacy = true;
+    (warn ?? console.warn)('[supabase] using a legacy service-role JWT: set HL_TRADERS_SUPABASE_SECRET_KEY. The legacy JWT keys are turned off in Supabase (p59).');
   }
   return legacy;
 }

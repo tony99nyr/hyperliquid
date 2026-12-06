@@ -30,9 +30,9 @@ export function getBrowserClient(): SupabaseClient {
   // doubled/missing-underscore prefix (`NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_*`).
   // We read them verbatim as they exist on Vercel rather than renaming.
   const url =
-    process.env.NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL ??
-    process.env.NEXT_PUBLIC_HL_SUPABASE_URL ??
-    process.env.NEXT_PUBLIC_SUPABASE_URL ??
+    process.env.NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_URL ||
+    process.env.NEXT_PUBLIC_HL_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
     process.env.HL_SUPABASE_URL;
   const publishableKey =
     process.env.NEXT_PUBLIC_HL_TRADERS_HL_TRADERSSUPABASE_PUBLISHABLE_KEY ||

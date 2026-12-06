@@ -46,6 +46,25 @@ describe('browser client key', () => {
   });
 });
 
+describe('service-role client key', () => {
+  it('builds the server client with the secret key before the legacy JWT', async () => {
+    vi.resetModules();
+    const createClient = vi.fn((_url: string, _key: string) => ({}));
+    vi.doMock('@supabase/supabase-js', () => ({ createClient: (url: string, key: string) => createClient(url, key) }));
+    vi.stubEnv('HL_TRADERS_SUPABASE_URL', URL);
+    vi.stubEnv('HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY', 'legacy-service-jwt');
+    vi.stubEnv('HL_TRADERS_SUPABASE_SECRET_KEY', 'sb_secret_x');
+    try {
+      const { getServiceRoleClient } = await import('@/lib/cockpit/supabase-server');
+      getServiceRoleClient();
+      expect(createClient).toHaveBeenCalledWith(URL, 'sb_secret_x');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.doUnmock('@supabase/supabase-js');
+    }
+  });
+});
+
 describe('no source file reads a Supabase key that must not reach the browser', () => {
   // Next inlines every process.env.NEXT_PUBLIC_* read, whatever its place in a
   // fallback chain. A legacy anon or a secret key name here would leak again.
