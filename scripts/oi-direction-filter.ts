@@ -4,7 +4,7 @@
  * Default (no flags): reads the replay output written by pnpm backtest:htf-replay
  * (cache dir replay-output.json) and the OI snapshots from Supabase (SELECT only).
  * Optional: --replay path.json ({source, trades} or {source, inputs}) [--snapshots export.json].
- * Env: HL_TRADERS_SUPABASE_URL and HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY (from .env.local).
+ * Env: HL_TRADERS_SUPABASE_URL and HL_TRADERS_SUPABASE_SECRET_KEY (from .env.local).
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

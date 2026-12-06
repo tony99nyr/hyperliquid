@@ -136,10 +136,10 @@ function isSupabaseConfigured(): boolean {
     process.env.SUPABASE_URL ??
     process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key =
-    process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ??
     process.env.HL_TRADERS_SUPABASE_SECRET_KEY ??
-    process.env.HL_SUPABASE_SERVICE_ROLE_KEY ??
     process.env.HL_SUPABASE_SECRET_KEY ??
+    process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ??
+    process.env.HL_SUPABASE_SERVICE_ROLE_KEY ??
     process.env.SUPABASE_SERVICE_ROLE_KEY;
   return Boolean(url && key);
 }

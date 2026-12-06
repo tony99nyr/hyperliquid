@@ -13,10 +13,10 @@
  * portable setups.
  *   - HL_SUPABASE_URL / SUPABASE_URL                       server-only project URL
  *   - NEXT_PUBLIC_HL_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL  public project URL (browser bundle)
- *   - NEXT_PUBLIC_HL_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY  public anon key (RLS select-only)
- *   - NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY              public publishable key (anon fallback)
- *   - HL_SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SERVICE_ROLE_KEY  SERVER ONLY (bypasses RLS)
- *   - HL_SUPABASE_SECRET_KEY                               SERVER ONLY service-role fallback
+ *   - NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY              public publishable key (RLS select-only); the browser reads only this kind
+ *   - NEXT_PUBLIC_HL_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY  legacy JWT anon key, turned off; no code reads it
+ *   - HL_SUPABASE_SECRET_KEY                               SERVER ONLY (bypasses RLS), read first
+ *   - HL_SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SERVICE_ROLE_KEY  SERVER ONLY legacy JWT fallback
  * The server client (supabase-server.ts) reads the HL_-prefixed URL + service
  * role first, falling back to the unprefixed names; the browser client reads the
  * NEXT_PUBLIC_HL_* pair first, then the unprefixed NEXT_PUBLIC_* pair.

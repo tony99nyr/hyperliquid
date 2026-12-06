@@ -29,11 +29,10 @@ function firstEnv(...names: string[]): string | undefined {
 export function supabaseConfig(): { url: string; key: string } {
   const url = firstEnv('HL_TRADERS_SUPABASE_URL', 'HL_SUPABASE_URL', 'NEXT_PUBLIC_HL_SUPABASE_URL',
     'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
-  const key = firstEnv('HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY', 'HL_TRADERS_SUPABASE_SECRET_KEY',
-    'HL_SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
-    'NEXT_PUBLIC_HL_SUPABASE_ANON_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY');
+  const key = firstEnv('HL_TRADERS_SUPABASE_SECRET_KEY', 'HL_SUPABASE_SECRET_KEY',
+    'HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY', 'HL_SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !key) {
-    throw new Error('Set HL_TRADERS_SUPABASE_URL and HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY (or an accepted fallback) in .env.local');
+    throw new Error('Set HL_TRADERS_SUPABASE_URL and HL_TRADERS_SUPABASE_SECRET_KEY (or an accepted fallback) in .env.local');
   }
   return { url: url.replace(/\/$/, ''), key };
 }

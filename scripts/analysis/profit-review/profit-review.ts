@@ -61,7 +61,7 @@ async function allFunding(user: string): Promise<FundingRow[]> {
 }
 
 const SB_URL = process.env.HL_TRADERS_SUPABASE_URL ?? '';
-const SB_KEY = process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ?? process.env.HL_TRADERS_SUPABASE_SECRET_KEY ?? '';
+const SB_KEY = process.env.HL_TRADERS_SUPABASE_SECRET_KEY ?? process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ?? '';
 
 /** Paged GET select. Read-only by construction: the only verb used is GET. */
 async function select<T>(table: string, query = ''): Promise<T[]> {

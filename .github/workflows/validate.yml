@@ -19,7 +19,7 @@ jobs:
       HL_SUPABASE_URL: https://example.supabase.co
       HL_SUPABASE_SERVICE_ROLE_KEY: ci-dummy-service-role-key
       NEXT_PUBLIC_HL_SUPABASE_URL: https://example.supabase.co
-      NEXT_PUBLIC_HL_SUPABASE_ANON_KEY: ci-dummy-anon-key
+      NEXT_PUBLIC_HL_SUPABASE_PUBLISHABLE_KEY: ci-dummy-publishable-key
       ADMIN_PIN: ci-dummy-pin
       ADMIN_SECRET: ci-dummy-secret
       HL_NETWORK: testnet

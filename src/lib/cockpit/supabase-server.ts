@@ -31,16 +31,18 @@ function resolveServerUrl(): string | undefined {
 }
 
 /**
- * Resolve the service-role key. The integration injects it as
- * `HL_SUPABASE_SERVICE_ROLE_KEY` (and a `HL_SUPABASE_SECRET_KEY` variant);
- * accept either, then fall back to the unprefixed name.
+ * Resolve the service-role key. The integration injects the new secret key
+ * (`sb_secret_...`) as `HL_SUPABASE_SECRET_KEY` and the legacy JWT as
+ * `HL_SUPABASE_SERVICE_ROLE_KEY`. Read the secret key first: the legacy JWT
+ * keys are turned off (p59, 2026-12-06). The legacy names stay only as a
+ * fallback for an old .env.local.
  */
 function resolveServiceRoleKey(): string | undefined {
   return (
-    process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ??
     process.env.HL_TRADERS_SUPABASE_SECRET_KEY ??
-    process.env.HL_SUPABASE_SERVICE_ROLE_KEY ??
     process.env.HL_SUPABASE_SECRET_KEY ??
+    process.env.HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY ??
+    process.env.HL_SUPABASE_SERVICE_ROLE_KEY ??
     process.env.SUPABASE_SERVICE_ROLE_KEY
   );
 }
@@ -53,7 +55,7 @@ export function getServiceRoleClient(): SupabaseClient {
   const serviceRoleKey = resolveServiceRoleKey();
   if (!url || !serviceRoleKey) {
     throw new Error(
-      'Supabase service-role client not configured: set HL_SUPABASE_URL (or SUPABASE_URL) and HL_SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SERVICE_ROLE_KEY)',
+      'Supabase service-role client not configured: set HL_SUPABASE_URL (or SUPABASE_URL) and HL_SUPABASE_SECRET_KEY (or HL_SUPABASE_SERVICE_ROLE_KEY)',
     );
   }
 

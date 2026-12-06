@@ -13,7 +13,7 @@ function envValue(...names: string[]): string | undefined {
 
 async function check(): Promise<void> {
   const baseUrl = envValue('HL_TRADERS_SUPABASE_URL', 'HL_SUPABASE_URL', 'NEXT_PUBLIC_HL_SUPABASE_URL', 'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
-  const apiKey = envValue('HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY', 'HL_TRADERS_SUPABASE_SECRET_KEY', 'HL_SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'NEXT_PUBLIC_HL_SUPABASE_ANON_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY');
+  const apiKey = envValue('HL_TRADERS_SUPABASE_SECRET_KEY', 'HL_SUPABASE_SECRET_KEY', 'HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY', 'HL_SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY');
   if (!baseUrl || !apiKey) throw new Error('Set a Supabase URL and API key in .env.local. All requests are read-only.');
 
   const directory = path.resolve(process.cwd(), 'supabase/migrations');
