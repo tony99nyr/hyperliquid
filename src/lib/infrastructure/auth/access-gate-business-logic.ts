@@ -9,7 +9,7 @@
  * - `report`: the proxy logs each request that fails the check and lets it pass.
  * - `enforce`: the proxy refuses each request that fails the check. A page
  *   request on another host goes to the same path on the Access host, where
- *   Cloudflare asks Tony to sign in.
+ *   Cloudflare asks Tony to sign in. A build file under /_next/ gets 403.
  * An unknown mode value is `enforce`: a typo must not open the cockpit.
  *
  * The machine routes keep their own bearer secrets and are exempt: their
@@ -66,11 +66,15 @@ interface AccessRequestFacts {
   search: string;
 }
 
-/** What the proxy does with a request, given the mode and the check outcome. */
+/**
+ * What the proxy does with a request, given the mode and the check outcome.
+ * A build file under /_next/ is not a page: the proxy refuses it and does not
+ * redirect it, because the client JS holds the Supabase anon key.
+ */
 export function accessAction(mode: AccessMode, outcome: AccessOutcome, req: AccessRequestFacts, accessHost: string): AccessAction {
   if (mode !== 'enforce' || outcome === 'pass') return { kind: 'next' };
   if (outcome === 'keys-unavailable') return { kind: 'deny', status: 503 };
-  const isPage = !req.pathname.startsWith('/api/') && (req.method === 'GET' || req.method === 'HEAD');
+  const isPage = !/^\/(api|_next)\//.test(req.pathname) && (req.method === 'GET' || req.method === 'HEAD');
   if (isPage && req.host.trim().toLowerCase().replace(/:\d+$/, '') !== accessHost) {
     return { kind: 'redirect', location: `https://${accessHost}${req.pathname}${req.search}` };
   }

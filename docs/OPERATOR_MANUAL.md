@@ -41,8 +41,11 @@ Access application (Tony's email, one-time PIN). Vercel Hobby cannot protect the
 in `src/lib/infrastructure/auth/access-gate-business-logic.ts`. Production env:
 
 - `HL_ACCESS_MODE`: `off` (unset), `report` (log each failed check as `[access] ...`, refuse
-  nothing) or `enforce` (API calls get 403, and a page on another host goes to the same path
-  on `hl.iamrossi.com`). An unknown value means `enforce`.
+  nothing) or `enforce` (API calls and build files under `/_next/` get 403, and a page on
+  another host goes to the same path on `hl.iamrossi.com`). An unknown value means `enforce`.
+  The check runs on `/_next/static` because the client JS holds the Supabase anon key. Do not
+  roll production back to a deployment older than d09d2d5: an older build serves that JS on
+  the `*.vercel.app` URL with no check.
 - `HL_ACCESS_AUD`: the AUD of the hl Access application.
 - `HL_ACCESS_ADMIN_EMAILS`: the allowed sign-in emails, comma-separated.
 - `HL_ACCESS_HOST`: optional, default `hl.iamrossi.com`.

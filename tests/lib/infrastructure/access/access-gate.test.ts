@@ -126,6 +126,13 @@ describe('createAccessGate', () => {
     expect(res.headers.get('location')).toBe('https://hl.iamrossi.com/cockpit?tab=ladders');
   });
 
+  it('refuses a static JS file with no token on the vercel.app host, and serves it to Tony on hl', async () => {
+    const { run } = gate('enforce');
+    const path = '/_next/static/chunks/main.js';
+    expect((await run(request(`https://${ROUGE}${path}`))).status).toBe(403);
+    expect(isNext(await run(request(`https://${HL}${path}`, { token: await signToken(key) })))).toBe(true);
+  });
+
   it.each([
     ['another Access application', { aud: [OTHER_AUD] }, 'not-allowed'],
     ['another email', { email: 'mallory@example.com' }, 'not-allowed'],
