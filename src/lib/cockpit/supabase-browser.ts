@@ -1,10 +1,9 @@
 /**
  * Browser Supabase client (publishable key, the anon role). Used by the cockpit
  * UI to READ cockpit rows and subscribe to Postgres realtime per session. The
- * publishable key + RLS
- * (select-only for anon) make this safe to ship to the phone — it can read live
- * trade state but cannot write. All writes go through the server service-role
- * client. See ADR-0002.
+ * publishable key + RLS (select-only for anon) make this safe to ship to the
+ * phone — it can read live trade state but cannot write. All writes go through
+ * the server service-role client. See ADR-0002.
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -20,9 +19,9 @@ let client: SupabaseClient | null = null;
  *
  * Read only the publishable key names, never the legacy JWT anon key names:
  * Next.js inlines each name read here into the client JS, and the legacy anon
- * key leaked that way (p59, 2026-12-06). The legacy JWT keys are turned off. Only `NEXT_PUBLIC_*`
- * vars are inlined into the browser bundle, so the server-only `HL_SUPABASE_URL`
- * fallback is a dev-only convenience and resolves to undefined client-side.
+ * key leaked that way (p59, 2026-12-06). Only `NEXT_PUBLIC_*` vars are inlined
+ * into the browser bundle, so the server-only `HL_SUPABASE_URL` fallback is a
+ * dev-only convenience and resolves to undefined client-side.
  */
 export function getBrowserClient(): SupabaseClient {
   if (client) return client;
