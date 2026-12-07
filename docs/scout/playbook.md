@@ -845,3 +845,73 @@ the implementation with expectancy or amend the registered rule.
 - **Follow-up (code, not done here):** the lane line of the scout prompt says
   "NO early exits" and the event line says "PREFER closing". Make the two
   lines agree with this decision.
+
+### 2026-12-07 review (day 167, weekly retro, first retro of December)
+
+- **Scorecard (deterministic):** the account-level KILL stands (legacy lanes,
+  stopped): net −$94.89 over 120 trades. The local run hit Hyperliquid 429
+  rate limits and reports 8,554 missing funding hours, so quote the lane card
+  for htf-trend: 23 closed, 65% win, net +$114.85, run-rate $27/mo, CONTINUE
+  (cluster test: 0.06R with the largest 5-day entry cluster removed, 0.04R
+  after the haircut, below the +0.25R bar). donchian-20-10 expectancy +0.42R,
+  unchanged. No trade closed this week.
+- **Open positions (2, both htf-trend shorts, paper):** BTC opened Dec 4
+  17:40Z (stop 56,413.84) and ETH opened Dec 4 18:15Z (stop 1,729.45). Both
+  signal bars closed during the NFP blackout (Dec 2 13:30Z to Dec 4 17:30Z);
+  the fills came 10 and 45 minutes after the blackout ended. FOMC is Dec 9
+  19:00Z: by the operator decision of Nov 30 the scout may close both inside
+  the 24h window before the print. That is the lane as tested.
+- **Shadow replay:** htf-trend 46 episodes, 15 matched, 31 missed (67%),
+  beside a ledger n of 23. Two new misses, both attributed: SOL short (Dec 3
+  to 5) and HYPE short (Dec 5) were refused by the cap of 2 same-direction
+  positions (stand-down rows of Dec 4 19:25Z, Dec 5 01:15Z, Dec 6 01:05Z).
+  The cap worked; no outage. compression-straddle (KILLED): 25 episodes, 24
+  missed; the new misses are the kill working.
+- **Perf report (since last retro), quoted:** the lanes table has no row, and
+  "Per-episode mean R: n/a". "P5 / P50 / P95: n/a / n/a / n/a", "Realised
+  live net/month (last 90d): $0.00" (inputs hash b62f3040). No live episode
+  resolved this week.
+- **December forecast frozen:** snapshot 2a3050e9, inputs hash 07abcbe0, P5
+  −$12.21 / P50 $13.46 / P95 $47.05, expected $17.31/mo, P(net>0) 0.77,
+  sample 12 episodes. The freeze and the report of the same minute disagree
+  (n/a against a 12-episode sample); follow-up.
+- **November scored:** actual live net −$15.08 over 5 episodes, below the
+  frozen band (P5 $0 to P95 $49.09). Capital rule: **reset**, running count 0.
+  The earliest add decision moves to the first retro of March 2027.
+- **Ledger expectancy:** 31 closed, net $38.41, expectancy +0.02R, unchanged.
+  Every family COLLECT. event-straddle 8/10. No ladder fired this week.
+- **Discard vet:** 10 vetted: 3 never triggered, 6 dodged stops, 0 missed
+  targets, 1 would be open; net hindsight −5.45R for the fired set. The two
+  desk-review disarms of Dec 6 14:01Z: BTC rejection short 98ecc4f3 would
+  have fired at 16:00Z at 46,687 and stopped (−1.00R); HYPE runaway short
+  73b56984 would have fired at 16:00Z at 62.67 and sits at +0.55R, still open
+  on its one path. The HYPE discard reason (the −5.1% move had become +8.5%,
+  rubric NO-EDGE) was sound at the time. One path, no lesson. The archived
+  runaway short drafts 8ae463e3 (BTC) and 1cc6dada (SOL) both replay as
+  stops.
+- **Tail lane (new, Dec 5):** the lane limits are in the fire path (guards 5b
+  and 5e) and the decision ledger exists (migration 0054). No tail campaign
+  opened. Shadow row 0ed2442f (the declined BTC runaway short) resolved as
+  stopped, −1.04R.
+- **Open pre-registration counts (4b):** htf-trend paper 23/20, +0, CONTINUE,
+  2 open. event-straddle entry-deadline: 0, starts with the FOMC of Dec 9 and
+  the CPI of Dec 10. Entry overshoot: no new event leg. Cross-venue
+  funding-veto capture: NAS-only, not read this retro (the operator's
+  nas-doctor run is the source; 121 captures expected by Dec 7 07:55Z from
+  the 100 of Nov 30). Runaway-entries shadow test: not read (the script does
+  not load the local env; open follow-up). Capital rule: reset, see above.
+  htf-trend-live: DRAFTED, not in effect.
+- **Steward counterfactuals:** 22 scorable, helped 5 / hurt 11, net −$17.74 if
+  followed. Unchanged.
+- **Benchmarks:** HLP buy-hold +$3.64 over 26d; funding-carry card −$4.29
+  over 21d. The rows carry the stamp of this retro's local scorecard write
+  (14:25Z), so the age of the NAS feed was not readable from them.
+- **Calendar:** pruned PCE (Oct data) Nov 25. The Fed page (last update Nov
+  18) still lists Jan 26-27 2027 as tentative; resolve it at the Dec 14
+  retro, after the Dec 8-9 meeting. The BLS schedule page refused the
+  automated read today; CPI Dec 10 was verified on Nov 23 and Nov 30. NFP
+  (Nov data) Dec 4 prunes next retro.
+- **Reminder timer:** `desk-retro-reminder.timer` is not on the PC; since Nov
+  23 the reminder runs on the NAS. The skill text is stale; follow-up.
+- **No rule changes and no lever verdict moved.** DESK_PROFITABILITY gains no
+  entry this week.

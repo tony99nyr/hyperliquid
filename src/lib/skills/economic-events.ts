@@ -62,8 +62,8 @@ export const ECONOMIC_EVENTS: EconEvent[] = [
     name: 'FOMC (Jan)',
     atIso: '2027-01-27T19:00:00Z',
     note:
-      'Rate decision 14:00 ET / 19:00 UTC (Jan 26-27 meeting; EST). Date unconfirmed: the Fed calendar (read 2026-11-23 and ' +
-      '2026-11-30) lists it as tentative until the Dec 8-9 meeting confirms it. Binary macro, straddle it.',
+      'Rate decision 14:00 ET / 19:00 UTC (Jan 26-27 meeting; EST). Date unconfirmed: the Fed calendar (read 2026-11-30 and ' +
+      '2026-12-07) lists it as tentative until the Dec 8-9 meeting confirms it. Binary macro, straddle it.',
     straddleCoin: 'BTC',
     prepLeadMinutes: 30,
   },
@@ -77,8 +77,8 @@ export const ECONOMIC_EVENTS: EconEvent[] = [
   // Jan-data date verified against the BLS 2027 schedule 2026-11-02; it carries the annual benchmark revision.
   { name: 'NFP (Jan data)', atIso: '2027-02-05T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'NFP (Feb data)', atIso: '2027-03-05T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
+  // (PCE Oct data, Nov 25, printed before the 2026-11-30 retro; pruned at the 2026-12-07 retro.)
   // PCE dates from bea.gov/news/schedule (2026 checked 2026-10-24; 2027 checked 2026-11-02 and 2026-11-30).
-  { name: 'PCE (Oct data)', atIso: '2026-11-25T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'PCE (Nov data)', atIso: '2026-12-23T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET (verified BEA schedule 2026-11-23). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'PCE (Dec data)', atIso: '2027-01-28T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET (verified BEA 2027 schedule 2026-11-30). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'PCE (Jan 2027 data)', atIso: '2027-02-25T13:30:00Z', note: 'BEA Personal Income and Outlays, 08:30 ET (verified BEA schedule 2026-11-02). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
