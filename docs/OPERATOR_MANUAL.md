@@ -176,6 +176,17 @@ desktop, but arming/firing is prod-only. `localhost:3000` is iamrossi.com, not t
   `.auto-exit-secret` file AND `.env.local` on the scout box, then restart `scout:watch`.
   A stale NAS secret once left both routes dead for six weeks.
 - After any rotation, check that the `reconcile` and `auto-exit-cron` heartbeats refresh.
+- Supabase keys (`HL_TRADERS_SUPABASE_SECRET_KEY`, the publishable key): five places hold
+  them. Update and check each one before you turn off an old key in Supabase:
+  1. The Vercel project env (Production and Preview), then redeploy.
+  2. `.env.local` on the desk.
+  3. The NAS checkout and its `.env.local` (trader-watch, research worker, scout-watch,
+     `nas-watch.sh`, `nas-rerank.sh`). Run each `services/<name>/update.sh` as admin, then
+     `ops/nas/install.sh check`.
+  4. The HTPC checkout and its `.env.local` (the scout consumer, `ops/htpc/README.md`).
+     Pull it too: on 2026-12-06 an old HTPC checkout still read the legacy key, and
+     every scout tick failed for 1.6 hours.
+  5. The cron-job.org callers need no key, but check that ladder-watch still gets 200.
 
 **Read-only viewer access.** A second PIN, `VIEWER_PIN`, lets a person see the whole
 cockpit (positions, ladders, performance, lanes, scout, traders) and change nothing.

@@ -22,8 +22,9 @@ every 30 minutes, or after 10 minutes when an act trigger waits. Then it runs
 - Node 24 (nvm), pnpm, and the claude CLI at `~/.local/bin/claude`.
 - The repo at `~/gitrepos/hyperliquid`, cloned with the read-only deploy key
   "HTPC scout (read-only)".
-- `.env.local` with `TRADING_MODE=paper` and only the Supabase, Discord and HL
-  account keys. It holds no admin secret, no poke bearer and no agent key.
+- `.env.local` with `TRADING_MODE=paper` and only the Supabase (`HL_TRADERS_SUPABASE_URL`,
+  `HL_TRADERS_SUPABASE_SECRET_KEY`), Discord and HL account keys. It holds no admin
+  secret, no poke bearer and no agent key.
 - `~/.config/hl-scout/env` (mode 600) with `CLAUDE_CODE_OAUTH_TOKEN` from
   `claude setup-token`. The token starts with `sk-ant-oat01-`. The terminal wraps it,
   so copy all of it. Never set `ANTHROPIC_API_KEY`.
@@ -55,3 +56,7 @@ the line from the NAS `.env` and restart the daemon.
 
 `cd ~/gitrepos/hyperliquid && git pull && pnpm install --frozen-lockfile`. The next
 tick uses the new code, so no restart is needed.
+
+Update this checkout each time you update the NAS checkout. A key change in Supabase
+breaks an old checkout: see the Supabase key list under "Secret rotation" in
+`docs/OPERATOR_MANUAL.md`.

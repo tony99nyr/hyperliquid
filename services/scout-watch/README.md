@@ -52,7 +52,7 @@ from another host. The heartbeat `detail` ends in `host=<hostname>`.
 
 What the NAS needs first (never commit these):
 
-- `.env.local` in the repo, with the Supabase service-role keys and
+- `.env.local` in the repo, with the Supabase secret key (`HL_TRADERS_SUPABASE_SECRET_KEY`) and
   `DISCORD_WEBHOOK_URL`. `check` names each missing key. `install-scout` copies the
   poke bearer from `.auto-exit-secret` to `services/scout-watch/.env`.
 - A subscription token for the claude CLI. As admin on the NAS, run
