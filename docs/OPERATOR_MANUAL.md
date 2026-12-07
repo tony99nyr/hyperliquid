@@ -86,6 +86,9 @@ launch Node 24 via `ops/node-env.sh` (see `services/trader-watch/README.md`).
 ```cron
 */5 * * * * /volume1/home/admin/hyperliquid/scripts/nas-watch.sh >> /volume1/home/admin/hyperliquid/logs/nas-watch.log 2>&1
 ```
+The installed line on 2026-12-06 writes `nas-watch.log` at the repo root instead.
+`scripts/nas-doctor.sh` reads the newer of the two, and `nas-watch.sh` trims either
+one to its last 5 MB when it passes 20 MB.
 One `nas-watch.sh` tick runs these steps (see the script header):
 1. `pnpm watch --once`: health/P&L snapshots + alerts (incl. the time-stop advisory).
 2. `pnpm rubric --once`: opportunity scan + position reviews + `market_snapshots`.

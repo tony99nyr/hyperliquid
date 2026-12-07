@@ -15,6 +15,8 @@ export PATH="/volume1/home/admin/.local/node/bin:/usr/local/bin:/usr/bin:/bin:$P
 
 REPO="${HL_COCKPIT_DIR:-/volume1/home/admin/hyperliquid}"
 ARCHIVE="data/backups/hyperliquid-study/cross-venue-funding/hl-observations.json"
+# The crontab writes logs/nas-watch.log (the reference line) or nas-watch.log at the
+# repo root (the NAS line on 2026-12-06). Read the newer one.
 LOG="logs/nas-watch.log"
 CAPTURE=1
 [ "$1" = "--no-capture" ] && CAPTURE=0
@@ -29,6 +31,7 @@ warn() { note "WARN  $1"; WARNS=$((WARNS + 1)); }
 fail() { note "FAIL  $1"; FAILS=$((FAILS + 1)); }
 
 cd "$REPO" 2>/dev/null || { echo "FAIL  repo not found at $REPO (set HL_COCKPIT_DIR)"; exit 1; }
+[ -f nas-watch.log ] && { [ ! -f "$LOG" ] || [ nas-watch.log -nt "$LOG" ]; } && LOG="nas-watch.log"
 echo "=== nas-doctor ($(date -u '+%Y-%m-%d %H:%M:%S') UTC, repo=$REPO, user=$(id -un 2>/dev/null)) ==="
 
 # 1. Checkout: is the capture step in this copy of nas-watch.sh?

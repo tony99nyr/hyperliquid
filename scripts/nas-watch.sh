@@ -63,6 +63,24 @@ hc() {
 
 cd "$REPO" 2>/dev/null || { log "ERROR: repo not found at $REPO (set HL_COCKPIT_DIR)"; hc "/fail"; exit 1; }
 
+# Keep the cron log small. The crontab appends to logs/nas-watch.log (the reference
+# line) or to nas-watch.log at the repo root (the NAS line on 2026-12-06, 114 MB).
+# Past 20 MB, keep the last 5 MB. The copy writes back into the same file, so the
+# cron redirect (O_APPEND) keeps writing to it. A line that another tick writes
+# between the tail and the copy is lost: that is acceptable for a log. On a failed
+# copy the tail stays in the .trim file.
+for f in logs/nas-watch.log nas-watch.log; do
+  [ -f "$f" ] || continue
+  if [ "$(wc -c < "$f")" -gt 20971520 ]; then
+    t="$f.trim.$$"
+    if tail -c 5242880 "$f" > "$t" && cat "$t" > "$f"; then
+      rm -f "$t"
+    else
+      log "WARN: could not trim $f; the last 5 MB is in $t"
+    fi
+  fi
+done
+
 # Augment the ping URL from an out-of-git file if env didn't provide it.
 [ -z "$HC_URL" ] && [ -f "$REPO/.healthchecks-nas-watch-url" ] && HC_URL="$(cat "$REPO/.healthchecks-nas-watch-url" 2>/dev/null | tr -d '\r\n')"
 
