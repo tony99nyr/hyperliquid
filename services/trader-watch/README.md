@@ -133,7 +133,8 @@ needs the Supabase service-role keys the cockpit already uses:
 
 - `HL_TRADERS_SUPABASE_URL` (or `HL_SUPABASE_URL`)
 - `HL_TRADERS_SUPABASE_SECRET_KEY` (or `HL_SUPABASE_SECRET_KEY`). The legacy
-  `*_SERVICE_ROLE_KEY` JWT is turned off; `src/lib/cockpit/supabase-env.ts` has the full name order.
+  `*_SERVICE_ROLE_KEY` JWT is turned off and the code no longer reads it;
+  `src/lib/cockpit/supabase-env.ts` has the full name order.
 
 Optional, for the watchdog dead-man's switch (set in `services/trader-watch/.env`):
 

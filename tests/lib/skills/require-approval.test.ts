@@ -46,9 +46,7 @@ beforeEach(() => {
   delete process.env.NEXT_PUBLIC_HL_SUPABASE_URL;
   delete process.env.SUPABASE_URL;
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-  delete process.env.HL_SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.HL_SUPABASE_SECRET_KEY;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 });
 
 describe('requireApproval — terminal fallback (no session / no Supabase)', () => {
@@ -83,7 +81,7 @@ describe('requireApproval — terminal fallback (no session / no Supabase)', () 
 describe('requireApproval — web path (session + Supabase)', () => {
   beforeEach(() => {
     process.env.HL_SUPABASE_URL = 'https://example.supabase.co';
-    process.env.HL_SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
+    process.env.HL_SUPABASE_SECRET_KEY = 'sb_secret_test';
     createPendingAction.mockResolvedValue({ id: 'pa1' });
   });
 

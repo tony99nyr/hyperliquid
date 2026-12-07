@@ -47,7 +47,7 @@ describe('browser client key', () => {
 });
 
 describe('service-role client key', () => {
-  it('builds the server client with the secret key before the legacy JWT', async () => {
+  it('builds the server client with the secret key, not the legacy JWT', async () => {
     vi.resetModules();
     const createClient = vi.fn((_url: string, _key: string) => ({}));
     vi.doMock('@supabase/supabase-js', () => ({ createClient: (url: string, key: string) => createClient(url, key) }));
@@ -84,24 +84,15 @@ describe('no source file reads a Supabase key that must not reach the browser', 
 });
 
 describe('resolveSupabaseServiceKey', () => {
-  it('uses the secret key before the legacy service-role JWT, with no warning', () => {
-    const warn = vi.fn();
-    const key = resolveSupabaseServiceKey(
-      { HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt', HL_SUPABASE_SECRET_KEY: 'sb_secret_x' },
-      warn,
-    );
-    expect(key).toBe('sb_secret_x');
-    expect(warn).not.toHaveBeenCalled();
+  it('ignores a legacy service-role JWT: Supabase refuses it', () => {
+    expect(resolveSupabaseServiceKey({ HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt' })).toBeUndefined();
+    expect(
+      resolveSupabaseServiceKey({ HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt', HL_SUPABASE_SECRET_KEY: 'sb_secret_x' }),
+    ).toBe('sb_secret_x');
   });
 
   it('skips an empty secret key value', () => {
     expect(resolveSupabaseServiceKey({ HL_TRADERS_SUPABASE_SECRET_KEY: '', HL_SUPABASE_SECRET_KEY: 'sb_secret_x' })).toBe('sb_secret_x');
-  });
-
-  it('falls back to a legacy JWT with a warning that names the fix', () => {
-    const warn = vi.fn();
-    expect(resolveSupabaseServiceKey({ HL_TRADERS_SUPABASE_SERVICE_ROLE_KEY: 'legacy-service-jwt' }, warn)).toBe('legacy-service-jwt');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('HL_TRADERS_SUPABASE_SECRET_KEY'));
   });
 
   it('returns undefined with no key, and the URL skips empty values', () => {
