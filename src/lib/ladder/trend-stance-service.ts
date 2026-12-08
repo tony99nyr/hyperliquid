@@ -51,16 +51,17 @@ const FAILED_READ_TTL_MS = 60_000;
 let cache: { snapshot: TrendStanceSnapshot | null; atMs: number } | null = null;
 
 /**
- * The stance route URL, or null when the base URL or the token is unusable. Both
- * checks live HERE, not in the zod schema: a malformed optional var must degrade to
- * "unconfigured", never throw inside validateEnv() and take unrelated routes (incl.
- * the fire path) down with it. Token bar = the route contract, min 16 characters.
- * A base URL with a query or a fragment is unusable too: the route path cannot go
- * after it. Plain http is allowed only for a local stance route (localhost or
- * 127.0.0.1), so the bearer token never crosses a network in plaintext.
+ * The stance route URL, or null when the base URL is unusable. The check lives HERE,
+ * not in the zod schema: a malformed optional var must degrade to "unconfigured",
+ * never throw inside validateEnv() and take unrelated routes (incl. the fire path)
+ * down with it. A base URL with a query or a fragment is unusable too: the route path
+ * cannot go after it. Plain http is allowed only for a local stance route (localhost
+ * or 127.0.0.1), so the Access headers never cross a network in plaintext.
+ * The route takes only the Cloudflare Access service token since iamrossi P1.10; the
+ * old Bearer token (IAMROSSI_STANCE_TOKEN) is gone (2026-12-08).
  */
-function stanceRouteUrl(baseUrl: string | undefined, token: string | undefined): URL | null {
-  if (!baseUrl || !token || token.length < 16) return null;
+function stanceRouteUrl(baseUrl: string | undefined): URL | null {
+  if (!baseUrl) return null;
   try {
     if (/[?#]/.test(baseUrl)) return null;
     const url = new URL(baseUrl);
@@ -75,7 +76,7 @@ function stanceRouteUrl(baseUrl: string | undefined, token: string | undefined):
 
 export function isTrendStanceConfigured(): boolean {
   const env = validateEnv();
-  return stanceRouteUrl(env.IAMROSSI_STANCE_URL, env.IAMROSSI_STANCE_TOKEN) !== null;
+  return stanceRouteUrl(env.IAMROSSI_STANCE_URL) !== null;
 }
 
 /** Test hook — clears the in-module cache. */
@@ -125,8 +126,7 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
   } catch {
     return null; // a bad unrelated env var reads as "unreadable", never as a thrown fire pass
   }
-  const token = env.IAMROSSI_STANCE_TOKEN;
-  const url = stanceRouteUrl(env.IAMROSSI_STANCE_URL, token);
+  const url = stanceRouteUrl(env.IAMROSSI_STANCE_URL);
   const accessId = env.IAMROSSI_STANCE_ACCESS_CLIENT_ID?.trim();
   const accessSecret = env.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET?.trim();
   if (Boolean(accessId) !== Boolean(accessSecret) && !warnedHalfAccess) {
@@ -140,13 +140,8 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
     // Send the Access token only to www.iamrossi.com over HTTPS.
     const sendAccess = accessId && accessSecret && url.origin === 'https://www.iamrossi.com';
     const res = await fetch(url.href, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        // The Cloudflare Access service token, when this deployment has one.
-        ...(sendAccess
-          ? { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret }
-          : {}),
-      },
+      // The Cloudflare Access service token, when this deployment has one.
+      headers: sendAccess ? { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret } : {},
       // A redirect would carry the Access headers to another host: fail instead.
       redirect: 'error',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),

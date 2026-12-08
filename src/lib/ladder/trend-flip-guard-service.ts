@@ -79,7 +79,7 @@ async function trackStanceOutage(unguardedCount: number, armedCount: number, now
             `Exits and stop moves still fire. ` +
             (stanceRead
               ? `The stance reads, but has no entry for their coin: check the iamrossi stance route.`
-              : `Check IAMROSSI_STANCE_URL / IAMROSSI_STANCE_TOKEN and the iamrossi stance route.`)
+              : `Check IAMROSSI_STANCE_URL, IAMROSSI_STANCE_ACCESS_CLIENT_ID / _SECRET and the iamrossi stance route.`)
           : step.alert === 'up' && stanceRead
             ? `✅ Trend flip guard: no trend entry that can still fire lacks the iamrossi 8h stance now, so the outage pauses no entry; any remaining entry may fire where the stance is still bullish.`
             : step.alert === 'up'
