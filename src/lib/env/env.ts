@@ -99,13 +99,14 @@ const envSchema = z.object({
   // trend-alert lane + flip guard simply no-op. READ-ONLY consumer, contractually
   // fail-open: an iamrossi outage must never break anything here. ---
   // Deliberately loose (.min or .url would make validateEnv THROW app-wide on a typo'd
-  // optional var, taking the ladder watcher down with it): the URL parse (https only; http for localhost and 127.0.0.1) are enforced in trend-stance-service, where a bad value
-  // degrades to "unconfigured".
+  // optional var, taking the ladder watcher down with it): the URL parse and the
+  // Access-pair check are enforced in trend-stance-service, where a bad value degrades
+  // to "unconfigured".
   IAMROSSI_STANCE_URL: z.string().optional(),
   // The Cloudflare Access service token of this deployment's iamrossi caller
   // (hl-cockpit on Vercel, the only stance reader today). Sent as the CF-Access-Client-Id
-  // and CF-Access-Client-Secret headers, the only credential the route takes. Unset ⇒
-  // the read sends no credential and the route refuses it (the stance reads as unknown).
+  // and CF-Access-Client-Secret headers, the only credential the route takes. Unset or
+  // half set ⇒ the stance read is unconfigured (a local stance URL needs no pair).
   IAMROSSI_STANCE_ACCESS_CLIENT_ID: z.string().optional(),
   IAMROSSI_STANCE_ACCESS_CLIENT_SECRET: z.string().optional(),
 

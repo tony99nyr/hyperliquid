@@ -127,7 +127,7 @@ export async function runTrendFlipGuard(now = Date.now()): Promise<TrendFlipGuar
     return summary;
   }
 
-  // Null also covers a missing or malformed URL/token: an armed trend ladder with no
+  // Null also covers a missing or malformed URL or Access pair: an armed trend ladder with no
   // readable stance is unguarded, whatever the cause.
   // The outage counts only the ladders with an entry that can still fire: a fired,
   // cancelled or past-deadline entry has nothing left for the stance to hold back.

@@ -50,33 +50,53 @@ const FAILED_READ_TTL_MS = 60_000;
 
 let cache: { snapshot: TrendStanceSnapshot | null; atMs: number } | null = null;
 
+const STANCE_ORIGIN = 'https://www.iamrossi.com';
+
+let warnedHalfAccess = false;
+
 /**
- * The stance route URL, or null when the base URL is unusable. The check lives HERE,
- * not in the zod schema: a malformed optional var must degrade to "unconfigured",
- * never throw inside validateEnv() and take unrelated routes (incl. the fire path)
- * down with it. A base URL with a query or a fragment is unusable too: the route path
- * cannot go after it. Plain http is allowed only for a local stance route (localhost
- * or 127.0.0.1), so the Access headers never cross a network in plaintext.
- * The route takes only the Cloudflare Access service token since iamrossi P1.10; the
- * old Bearer token (IAMROSSI_STANCE_TOKEN) is gone (2026-12-08).
+ * The stance request (URL and headers), or null when this deployment cannot read the
+ * route. The checks live HERE, not in the zod schema: a malformed optional var must
+ * degrade to "unconfigured", never throw inside validateEnv() and take unrelated
+ * routes (incl. the fire path) down with it. Since iamrossi P1.10 the route takes
+ * only the Cloudflare Access service token (the old Bearer IAMROSSI_STANCE_TOKEN is
+ * gone, 2026-12-08), so a read needs one of:
+ * - https://www.iamrossi.com and both IAMROSSI_STANCE_ACCESS_CLIENT_ID and _SECRET;
+ *   the Access headers go to that origin only;
+ * - a local stance route (http or https on localhost or 127.0.0.1), with no headers.
+ * Any other origin, or a missing or half Access pair, is unconfigured. A base URL
+ * with a query or a fragment is unusable too: the route path cannot go after it.
  */
-function stanceRouteUrl(baseUrl: string | undefined): URL | null {
-  if (!baseUrl) return null;
+function stanceRequest(env: ReturnType<typeof validateEnv>): { url: URL; headers: Record<string, string> } | null {
+  const baseUrl = env.IAMROSSI_STANCE_URL;
+  if (!baseUrl || /[?#]/.test(baseUrl)) return null;
+  let url: URL;
   try {
-    if (/[?#]/.test(baseUrl)) return null;
-    const url = new URL(baseUrl);
-    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
-    url.pathname = `${url.pathname.replace(/\/$/, '')}/api/trading/stance`;
-    return url;
+    url = new URL(baseUrl);
   } catch {
     return null;
   }
+  // fetch refuses a URL with credentials in it, so such a URL can never read.
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return null;
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  // www serves the route at the root only; a local route may sit under a base path.
+  if (!local && (url.origin !== STANCE_ORIGIN || url.pathname !== '/')) return null;
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/api/trading/stance`;
+  if (local) return { url, headers: {} };
+  const accessId = env.IAMROSSI_STANCE_ACCESS_CLIENT_ID?.trim();
+  const accessSecret = env.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET?.trim();
+  if (!accessId || !accessSecret) {
+    if ((accessId || accessSecret) && !warnedHalfAccess) {
+      warnedHalfAccess = true;
+      console.warn('trend-stance: set both IAMROSSI_STANCE_ACCESS_CLIENT_ID and _CLIENT_SECRET; the stance read is off');
+    }
+    return null;
+  }
+  return { url, headers: { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret } };
 }
 
 export function isTrendStanceConfigured(): boolean {
-  const env = validateEnv();
-  return stanceRouteUrl(env.IAMROSSI_STANCE_URL) !== null;
+  return stanceRequest(validateEnv()) !== null;
 }
 
 /** Test hook — clears the in-module cache. */
@@ -112,8 +132,6 @@ function sanitizeStance(raw: any): TrendStance | null {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-let warnedHalfAccess = false;
-
 /**
  * Fetch the current stance snapshot. Returns null when unconfigured, on any
  * network/HTTP/parse failure, or on a malformed payload — callers must treat
@@ -126,22 +144,13 @@ export async function fetchTrendStance(now: number = Date.now()): Promise<TrendS
   } catch {
     return null; // a bad unrelated env var reads as "unreadable", never as a thrown fire pass
   }
-  const url = stanceRouteUrl(env.IAMROSSI_STANCE_URL);
-  const accessId = env.IAMROSSI_STANCE_ACCESS_CLIENT_ID?.trim();
-  const accessSecret = env.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET?.trim();
-  if (Boolean(accessId) !== Boolean(accessSecret) && !warnedHalfAccess) {
-    warnedHalfAccess = true;
-    console.warn('trend-stance: set both IAMROSSI_STANCE_ACCESS_CLIENT_ID and _CLIENT_SECRET, or neither; sending no Access headers');
-  }
-  if (!url) return null; // same bar as isTrendStanceConfigured
+  const request = stanceRequest(env);
+  if (!request) return null; // same bar as isTrendStanceConfigured
   if (cache && now - cache.atMs < (cache.snapshot ? CACHE_TTL_MS : FAILED_READ_TTL_MS)) return cache.snapshot;
 
   try {
-    // Send the Access token only to www.iamrossi.com over HTTPS.
-    const sendAccess = accessId && accessSecret && url.origin === 'https://www.iamrossi.com';
-    const res = await fetch(url.href, {
-      // The Cloudflare Access service token, when this deployment has one.
-      headers: sendAccess ? { 'CF-Access-Client-Id': accessId, 'CF-Access-Client-Secret': accessSecret } : {},
+    const res = await fetch(request.url.href, {
+      headers: request.headers,
       // A redirect would carry the Access headers to another host: fail instead.
       redirect: 'error',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),

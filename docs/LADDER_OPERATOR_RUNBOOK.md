@@ -163,7 +163,7 @@ The htf-trend drafter turns a new daily 20-day channel breakout (BTC, ETH, SOL, 
 
 ## Trend-follow ladders and the 8h stance
 
-A trend-follow ladder (title `<COIN> trend-follow …`) rests on the iamrossi 8h stance. The watcher reads it (`IAMROSSI_STANCE_URL`: https, or plain http only for localhost and 127.0.0.1) before each fire pass.
+A trend-follow ladder (title `<COIN> trend-follow …`) rests on the iamrossi 8h stance. The watcher reads it before each fire pass. The read needs `IAMROSSI_STANCE_URL` set to `https://www.iamrossi.com` and the Access service token pair `IAMROSSI_STANCE_ACCESS_CLIENT_ID` and `IAMROSSI_STANCE_ACCESS_CLIENT_SECRET`. A local stance route (localhost or 127.0.0.1, http allowed) needs no pair.
 
 - **Stance flipped** (left bullish, went to cash, or system paused): the flip guard disarms the ladder and posts `🛑 … AUTO-DISARMED` from `HL Ladder Guard`. Review the exit yourself: the resting stop stays.
 - **Disarm failed**: that tick does not fire the ladder, and `HL Ladder Guard` posts `🛑 DISARM BY HAND`. Disarm it in the cockpit.
