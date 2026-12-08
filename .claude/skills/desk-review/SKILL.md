@@ -69,6 +69,29 @@ For each **draft ladder / preview**: is it safe to arm / approve given the curre
 Again `review-ladder` / `review-previews` do the graded version; here just flag obvious
 go / no-go and what's owed before arming.
 
+### 2b. Read the tail lane
+
+The `TAIL LANE` section shows the decision ledger count (attempts of 30), the lane caps at
+live equity, each tail ladder (pending, campaign open with its adds, uPnL and heat, or
+ended), and each BTC, ETH or SOL move since a calendar print of the last 48 hours.
+
+- A `CANDIDATE` line is a fact: the coin moved 1% or more from the 15m close at the print.
+  It is not a trade call. The contract also needs a failed counter-move and a clear
+  invalidation level. Run the panel and add a ledger row before a draft. The operator arms.
+- A `BLOCKED` line means the next FOMC or CPI print is within 24 hours: the contract bars a
+  directional position through it.
+- "The campaign ended: disarm this ladder" is a disarm that desk-review may do.
+- "campaign OPEN" is matched to the position by coin and side only. "Loss at the stop" is the
+  heat less the open profit; realised fills of the campaign are not in it.
+- "The open is pending. BLOCKED" means a BTC, ETH or SOL position is live: no tail open fires
+  until that position closes. "The open is skipped, failed or cancelled": check the ladder.
+- "The live position is <side>. It is not this campaign" and "no listed tail ladder opened
+  it" name a position of another lane, or of a tail ladder that is done or disarmed. That
+  position still counts against the lane's heat.
+- "Be flat before the next FOMC or CPI print" on a candidate: the campaign must close before
+  that print.
+- `UNAVAILABLE` means an input did not read. Do not read it as zero.
+
 ### 3. Read the market (where's the edge?)
 
 - **Stand down by default.** If every coin's opportunity flag is NONE and the rubric is all

@@ -39,6 +39,7 @@ import { scanReversionExtremes } from '@/lib/scout/reversion-scan-service';
 import { readHouseholdExposure } from '@/lib/household/household-exposure-service';
 import { checkCircuitBreaker } from '@/lib/risk/circuit-breaker-service';
 import { splitTrend, opportunityFlag, trendLine, conditionalSetup, venueReadFailure, type OpportunityFlag, type ConditionalSetup } from '@/lib/skills/desk-review-business-logic';
+import { tailLaneSection } from '@/lib/skills/desk-review-tail-service';
 import { upcomingEvents, eventDeskLine, calendarExhausted, straddlePrepCommand } from '@/lib/skills/event-calendar-business-logic';
 import { fetch30yRead, fetchLiquidityDashboard } from '@/lib/skills/macro-rates-service';
 import { ratesLine, liquidityLine } from '@/lib/skills/macro-rates-business-logic';
@@ -167,9 +168,11 @@ run(async () => {
 
   // ===== gather THE BOOK + market context in parallel =====
   const addr = getHlAccountAddress();
+  // A failed ladder read must not print as an empty book.
+  let laddersUnavailable = false;
   const [ch, ladders, previews, mids, ctxs] = await Promise.all([
     addr ? fetchClearinghouseState(addr).catch(() => null) : Promise.resolve(null),
-    listLaddersWithRungs().catch(() => []),
+    listLaddersWithRungs().catch(() => { laddersUnavailable = true; return []; }),
     listOpenPreviews().catch(() => []),
     fetchAllMids(network).catch(() => ({}) as Record<string, number>),
     fetchMetaAndAssetCtxs(network).catch(() => ({}) as Record<string, HlAssetCtx>),
@@ -237,15 +240,28 @@ run(async () => {
       line(`  ${p.side.toUpperCase()} ${p.size} ${p.coin} @ ${p.entryPx ?? '?'}  uPnL=$${p.unrealizedPnl.toFixed(2)}${roe}  lev=${p.leverage ?? '?'}${liq}`);
     }
   }
-  line(`Armed ladders: ${armed.length}${armed.length ? '' : ' (none live)'}`);
-  for (const l of armed) line(`  ⚡ ${l.title} [${l.mode}] ${l.id.slice(0, 8)} — ${uniq(l.rungs.map((r) => r.coin)).join(',')} · ${l.rungs.length} rungs${l.expiresAt ? ` · exp ${l.expiresAt.slice(0, 16)}` : ''}`);
-  line(`Draft ladders: ${drafts.length}${drafts.length ? '' : ' (none)'}`);
-  for (const l of drafts) line(`  ✎ ${l.title} ${l.id.slice(0, 8)} — ${uniq(l.rungs.map((r) => r.coin)).join(',')} · ${l.rungs.length} rungs`);
+  if (laddersUnavailable) line('Armed and draft ladders: UNAVAILABLE (the ladder read failed). Do NOT read the book as having none: run the review again.');
+  else {
+    line(`Armed ladders: ${armed.length}${armed.length ? '' : ' (none live)'}`);
+    for (const l of armed) line(`  ⚡ ${l.title} [${l.mode}] ${l.id.slice(0, 8)} — ${uniq(l.rungs.map((r) => r.coin)).join(',')} · ${l.rungs.length} rungs${l.expiresAt ? ` · exp ${l.expiresAt.slice(0, 16)}` : ''}`);
+    line(`Draft ladders: ${drafts.length}${drafts.length ? '' : ' (none)'}`);
+    for (const l of drafts) line(`  ✎ ${l.title} ${l.id.slice(0, 8)} — ${uniq(l.rungs.map((r) => r.coin)).join(',')} · ${l.rungs.length} rungs`);
+  }
   line(`Open previews (position drafts): ${previews.length}${previews.length ? '' : ' (none)'}`);
   for (const pv of previews) {
     const it = pv.proposal.intent;
     line(`  ▷ ${it.side?.toUpperCase?.() ?? '?'} ${it.coin} sz=${it.sz ?? '?'}${pv.review ? ` · reviewed: ${pv.review.verdict}` : ' · UNREVIEWED'}`);
   }
+
+  // ===================== PRINT: THE TAIL LANE =====================
+  // The 5%-risk lane has its own limits and its own ledger. A candidate here is a fact
+  // (a coin moved 1% since a calendar print), not a trade call.
+  header('TAIL LANE (5% risk campaigns; contract in docs/LADDER_DESK_PLAYBOOK.md)');
+  const tailLines = await tailLaneSection({
+    ladders: laddersUnavailable ? null : [...armed, ...drafts].map((l) => ({ id: l.id, title: l.title, status: l.status as 'armed' | 'draft', mode: l.mode, rungs: l.rungs })),
+    positions, positionsUnavailable: positionsUnavailable != null, mids, now,
+  }).catch((e: unknown) => [`UNAVAILABLE (${e instanceof Error ? e.message : String(e)})`]);
+  for (const text of tailLines) line(text);
 
   // ===================== PRINT: THE MARKET =====================
   header('THE MARKET — per-coin read (short- vs long-term trend, rubric, reversion, carry)');
@@ -352,11 +368,13 @@ run(async () => {
           at: new Date(now).toISOString(),
           book: {
             positionsUnavailable,
+            laddersUnavailable,
             positions: positions.map((p) => ({ coin: p.coin, side: p.side, size: p.size, entryPx: p.entryPx, unrealizedPnl: p.unrealizedPnl, leverage: p.leverage, liquidationPx: p.liquidationPx })),
             armedLadders: armed.map((l) => ({ id: l.id, title: l.title, mode: l.mode, coins: uniq(l.rungs.map((r) => r.coin)), rungCount: l.rungs.length, expiresAt: l.expiresAt })),
             draftLadders: drafts.map((l) => ({ id: l.id, title: l.title, coins: uniq(l.rungs.map((r) => r.coin)), rungCount: l.rungs.length })),
             previews: previews.map((pv) => ({ coin: pv.proposal.intent.coin, side: pv.proposal.intent.side, reviewed: pv.review?.verdict ?? null })),
           },
+          tailLane: tailLines,
           market: rows,
           signals: { leaders, household, breaker: breaker ? { halted: breaker.blockNewEntries, reason: breaker.reason, equityUsd: breaker.equityUsd } : null },
           rubricAgeMin,
