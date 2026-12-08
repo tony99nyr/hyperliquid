@@ -562,6 +562,29 @@ the panel are not in code: the operator and the desk keep them.
 - Expect one or two winners of 5R or more a year, not one a month: about 3% of attempts
   reached 5R in the backtest.
 
+### Event-window shadow test (registered 2026-12-08, before the FOMC of Dec 9)
+
+The desk holds no directional position through FOMC or CPI. This test measures what a
+tail campaign entered AFTER the print would earn. It is a shadow log only: nothing is armed.
+
+- **Windows:** FOMC 2026-12-09 19:00 UTC and CPI 2026-12-10 13:30 UTC. Later FOMC and CPI
+  prints continue the count under the same rule.
+- **Reference:** the BTC 15m close of the candle that ends at the print time.
+- **Trigger:** the first 15m candle that CLOSES 1% or more from the reference, in either
+  direction, with its close before print + 120 minutes. No such candle: log a no-fire.
+- **Entry:** the close of the trigger candle, `--entry-kind at-trigger`. The side is the
+  direction of the move.
+- **Stop:** the reference price. Exits follow the frozen rule `swing4h-v1`.
+- **Ledger row:** `--setup tail-campaign --decision shadow`, the catalyst is the print, and
+  `--p2r` is the base rate, not a forecast. One row per window, even when the FOMC row is
+  still open at the CPI print.
+- **Latency and cost:** a read-only sampler records the BTC book every 5 seconds from 30
+  minutes before each print to 150 minutes after (`~/hl-archive/event-windows/`). Report
+  the spread and the top-10 depth at the trigger close beside the row. The 0.18% cost of
+  the shadow rule stands; the sampler only shows whether that figure is fair in the window.
+- **Not a verdict:** two windows prove nothing. The rows join the 30-attempt count of the
+  lane. Do not change the trigger or the stop after a print: a change is a new registration.
+
 ### Points where the reviewers disagreed
 - Adds: gpt-6-astra allowed 10% aggregate stop risk. Opus 5.5 found that 10% triples the
   variance and lowers the eventual odds. The contract uses the 5% cap.
