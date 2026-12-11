@@ -4,7 +4,9 @@ A **human + Claude collaborative trading cockpit for Hyperliquid**. The human
 runs Claude skills to analyze HL traders + multi-timeframe candles, picks a setup,
 and Claude manages trade health. **The human confirms every action**, with one
 recorded exception: an operator **arm** pre-authorises an Armed Ladder's autonomous live
-fires within its arm-time caps ([ADR-0008](docs/adr/0008-autonomous-armed-ladders.md)). A
+fires within its arm-time caps ([ADR-0008](docs/adr/0008-autonomous-armed-ladders.md)).
+Since 2026-12-11 the desk agent may arm a **tail-lane** ladder itself when every check of
+`pnpm skill:arm-tail` passes ([ADR-0010](docs/adr/0010-agent-arm-tail-lane.md)). A
 phone-accessible web cockpit live-renders the work via Supabase realtime.
 Standalone repo, own Vercel deploy. Lives deliberately OUTSIDE the iamrossi
 autonomous system.
@@ -254,7 +256,7 @@ This section is the canonical skill roster; other docs point here. Each skill: o
 `.claude/skills/<name>/SKILL.md` (frontmatter + protocol) + (usually) a thin
 `scripts/*.ts` entrypoint + (where it has decision logic) a tested
 `src/lib/skills/<name>-business-logic.ts`. **The user decides and confirms every
-HUMAN-LANE ACTION.** The roster (14):
+HUMAN-LANE ACTION.** The roster (15):
 
 - **Advisory** (never trade): `analyze-traders`, `analyze-market-timeframes`,
   `assess-trade-health`, `review-previews`, `report-context-budget`,
@@ -273,6 +275,9 @@ HUMAN-LANE ACTION.** The roster (14):
   calls production with a scoped token. Every action can only reduce risk
   ([ADR-0009](docs/adr/0009-scoped-agent-actions.md)). The server cannot verify the yes:
   never run it, or call the endpoint, without the operator's approval for that action.
+- **Agent arm** (tail lane only, ADR-0010): `arm-tail` arms one draft tail-lane ladder
+  when the arm validation, the review, the ledger row with the panel, the instant-fire
+  check and the one-campaign check all pass. It arms no other ladder.
 - **Orchestration**: `run-session` — the PICK→APPROVE active loop (entry popup,
   auto-monitor on fill, armed Safe-Exit); every entry/exit is still gated on an
   explicit approval.

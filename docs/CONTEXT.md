@@ -10,7 +10,7 @@ sits down, runs Claude skills to analyze HL traders and multi-timeframe candles,
 and together they pick a setup to follow. Claude orchestrates analysis and trade
 health; **the human decides and confirms every action** (per order, or once per
 ladder at arm time: an arm pre-authorises that ladder's autonomous live fires, see
-ADR-0008). A phone-accessible web cockpit live-renders Claude's work. Live/paper status:
+ADR-0008; the desk agent may arm a tail-lane ladder itself, see ADR-0010). A phone-accessible web cockpit live-renders Claude's work. Live/paper status:
 the root `CLAUDE.md` STATUS banner. It lives deliberately OUTSIDE the iamrossi autonomous system.
 
 ## Core terms

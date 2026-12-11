@@ -519,8 +519,13 @@ the panel are not in code: the operator and the desk keep them.
   continuation after a failed counter-move. Rising open interest is not a requirement.
 - **Events:** no directional position through FOMC or CPI. Event straddles stay at $12 a leg.
 - **One campaign at a time.**
-- **Arming:** the operator arms every ladder. An agent never arms. An agent may disarm or
-  tighten a stop within its existing authority.
+- **Arming (changed 2026-12-11, [ADR-0010](adr/0010-agent-arm-tail-lane.md)):** the desk
+  agent may arm a tail-lane ladder with `pnpm skill:arm-tail --ladder <id> --arm`, when
+  every check of the script passes: the arm validation, no review-ladder blocker, one
+  open `armed` ledger row with all four panel probabilities, no gate already met at the
+  mark, and no other armed tail ladder. The agent tells the operator at once: entry,
+  stop and loss at the stop. The operator arms every other ladder. An agent may disarm
+  or tighten a stop within its existing authority.
 - **Panel:** the 4-skeptic panel runs before each entry and finds defects. Its vote has no
   authority. Each reviewer states a probability that the trade reaches +2R.
 
