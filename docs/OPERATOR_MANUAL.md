@@ -148,6 +148,7 @@ section of the root [CLAUDE.md](../CLAUDE.md). The commands you run most:
 | `pnpm rubric` | Refresh `rubric_scores` (feeds the review-ladder thesis pillar). |
 | `pnpm skill:assess-health / advise-exit / open-position / run-session` | Position management lane (all confirm-gated). |
 | `pnpm skill:agent-action` | Scoped live action from the agent's machine: tighten a stop, close reduce-only or place a take-profit, after the operator's yes (ADR-0009). Needs `AGENT_ACTIONS_ENABLED` and `AGENT_ACTION_TOKEN` in production. |
+| `pnpm skill:arm-tail` | The desk agent arms one draft tail-lane ladder when every check passes (ADR-0010). Needs `AGENT_ARM_ENABLED` and `AGENT_ARM_TOKEN` in production, and `AGENT_ARM_TOKEN` in the agent's `.env.local`. Turn `AGENT_ARM_ENABLED` off to withdraw the authority. |
 | `pnpm perf:report --since last-retro --md` | Lane performance report (the Lanes tab shows the same data). |
 | `pnpm perf:marker propose --kind … --title … --write` | Propose a change marker. **Only a marker you confirm splits lane statistics:** confirm it in the Lanes tab change log (admin PIN). |
 | `pnpm env:pull` | Refresh `.env.local` from Vercel (after env changes). |

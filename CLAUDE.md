@@ -125,7 +125,8 @@ src/lib/health/                                      # multi-TF health engine (s
 src/lib/rubric/                                      # deterministic opportunity scoring (pillars + kill-gates) — ADR-0006
 src/lib/scout/                                       # autonomous PAPER scout (guard, trigger, cycle, review) — ADR-0005
 src/lib/auto-exit/ + src/lib/risk/                   # Layer-1 auto-exit + account circuit-breaker — ADR-0007
-src/lib/agent-actions/                               # scoped agent actions: tighten a stop, close reduce-only or place a take-profit via /api/agent/action (ADR-0009)
+src/lib/agent-actions/                               # scoped agent actions: tighten a stop, close reduce-only or place a take-profit via /api/agent/action (ADR-0009);
+                                                     #   agent arm of a tail-lane ladder via /api/agent/arm-tail (ADR-0010)
 src/lib/ladder/                                      # Armed Ladders — autonomous multi-rung exec (LIVE) ⚠ read src/lib/ladder/CLAUDE.md
 src/lib/trader-watch/ + src/lib/watch/               # leader-position feed daemon + crash-safe position watcher
 src/lib/backtest/                                    # PURE regime-core replay + significance (scripts/backtest*.ts)
@@ -275,9 +276,10 @@ HUMAN-LANE ACTION.** The roster (15):
   calls production with a scoped token. Every action can only reduce risk
   ([ADR-0009](docs/adr/0009-scoped-agent-actions.md)). The server cannot verify the yes:
   never run it, or call the endpoint, without the operator's approval for that action.
-- **Agent arm** (tail lane only, ADR-0010): `arm-tail` arms one draft tail-lane ladder
-  when the arm validation, the review, the ledger row with the panel, the instant-fire
-  check and the one-campaign check all pass. It arms no other ladder.
+- **Agent arm** (tail lane only, ADR-0010): `arm-tail` asks production
+  (`/api/agent/arm-tail`, kill switch `AGENT_ARM_ENABLED`) to arm one draft tail-lane
+  ladder. Production arms it only when the arm validation, the review, the ledger row
+  with the panel, the instant-fire check and the one-campaign check all pass.
 - **Orchestration**: `run-session` — the PICK→APPROVE active loop (entry popup,
   auto-monitor on fill, armed Safe-Exit); every entry/exit is still gated on an
   explicit approval.

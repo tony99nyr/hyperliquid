@@ -161,7 +161,7 @@ describe('viewer deny-by-default (static)', () => {
 
 describe('viewer deny-by-default (behaviour)', () => {
   // Kill-switches return 403 before auth, so the test turns them on to reach the auth check.
-  const ENV_KEYS = ['VIEWER_PIN', 'AUTO_EXIT_ENABLED', 'LADDER_AUTOFIRE_ENABLED', 'AGENT_ACTIONS_ENABLED'] as const;
+  const ENV_KEYS = ['VIEWER_PIN', 'AUTO_EXIT_ENABLED', 'LADDER_AUTOFIRE_ENABLED', 'AGENT_ACTIONS_ENABLED', 'AGENT_ARM_ENABLED'] as const;
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
   let viewerCookie = '';
 
@@ -170,6 +170,7 @@ describe('viewer deny-by-default (behaviour)', () => {
     process.env.AUTO_EXIT_ENABLED = 'true';
     process.env.LADDER_AUTOFIRE_ENABLED = 'true';
     process.env.AGENT_ACTIONS_ENABLED = 'true';
+    process.env.AGENT_ARM_ENABLED = 'true';
     const token = issueViewerSessionToken(60);
     if (!token) throw new Error('viewer token not issued');
     viewerCookie = `${ADMIN_AUTH_COOKIE_CONFIG.name}=${token}`;

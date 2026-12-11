@@ -15,10 +15,12 @@ export interface StoredLedgerRow extends LedgerRow {
   ladderId: string | null;
   shadow: ShadowInput;
   resolvedAt: string | null;
+  /** When the row was written (ISO). */
+  createdAt: string;
 }
 
 interface DbRow {
-  id: string; setup_type: string; coin: string; side: 'long' | 'short'; decision: LedgerRow['decision'];
+  id: string; created_at: string; setup_type: string; coin: string; side: 'long' | 'short'; decision: LedgerRow['decision'];
   catalyst: string; reason: string; trigger_at: string; entry_kind: ShadowInput['entryKind'];
   entry_px: number; stop_px: number; p_plus_2r: number | null; panel_probs: Record<string, number> | null;
   ladder_id: string | null; shadow_cost_frac: number; shadow_outcome: LedgerRow['shadowOutcome'];
@@ -32,6 +34,7 @@ function fromDb(r: DbRow): StoredLedgerRow {
     catalyst: r.catalyst, reason: r.reason, triggerAtMs, pPlus2r: r.p_plus_2r,
     panelProbs: r.panel_probs ?? {}, ladderId: r.ladder_id, shadowOutcome: r.shadow_outcome,
     shadowR: r.shadow_r, shadowHit2r: r.shadow_hit_2r, realizedR: r.realized_r, resolvedAt: r.resolved_at,
+    createdAt: r.created_at,
     shadow: { side: r.side, entryKind: r.entry_kind, entryPx: Number(r.entry_px), stopPx: Number(r.stop_px), triggerAtMs, costFrac: Number(r.shadow_cost_frac) },
   };
 }
@@ -47,6 +50,15 @@ export async function insertLedgerRow(row: NewLedgerRow): Promise<string> {
   }).select('id').single();
   if (error) throw new Error(`decision_ledger insert failed: ${error.message}`);
   return (data as { id: string }).id;
+}
+
+/** Every ledger row linked to one ladder. THROWS when the read fails or may be incomplete. */
+export async function listLedgerRowsForLadder(ladderId: string): Promise<StoredLedgerRow[]> {
+  const limit = 50;
+  const { data, error } = await getServiceRoleClient().from(TABLE).select('*').eq('ladder_id', ladderId).limit(limit);
+  if (error) throw new Error(`decision_ledger read failed: ${error.message}`);
+  if ((data ?? []).length >= limit) throw new Error('decision_ledger read failed: too many rows for one ladder');
+  return ((data ?? []) as DbRow[]).map(fromDb);
 }
 
 export async function listLedgerRows(setupType?: string): Promise<StoredLedgerRow[]> {

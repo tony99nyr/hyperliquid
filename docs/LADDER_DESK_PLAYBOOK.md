@@ -521,9 +521,10 @@ the panel are not in code: the operator and the desk keep them.
 - **One campaign at a time.**
 - **Arming (changed 2026-12-11, [ADR-0010](adr/0010-agent-arm-tail-lane.md)):** the desk
   agent may arm a tail-lane ladder with `pnpm skill:arm-tail --ladder <id> --arm`, when
-  every check of the script passes: the arm validation, no review-ladder blocker, one
-  open `armed` ledger row with all four panel probabilities, no gate already met at the
-  mark, and no other armed tail ladder. The agent tells the operator at once: entry,
+  every check of the production endpoint passes: the arm validation, no review-ladder
+  blocker, one open `armed` ledger row with all four panel probabilities that is newer
+  than the last edit of the ladder, no gate already met at the mark or at the last 15m
+  close, and no other armed tail ladder. `AGENT_ARM_ENABLED` is its kill switch. The agent tells the operator at once: entry,
   stop and loss at the stop. The operator arms every other ladder. An agent may disarm
   or tighten a stop within its existing authority.
 - **Panel:** the 4-skeptic panel runs before each entry and finds defects. Its vote has no

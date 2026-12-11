@@ -18,8 +18,9 @@
  *   - the draft→armed transition is conditional (armLadder guards on status='draft') so
  *     a double-arm is a no-op.
  *
- * scripts/arm-tail.ts (ADR-0010) repeats the validation, the instant-fire guard and the
- * precondition snapshot for an agent arm of a tail-lane ladder. Add a new guard there too.
+ * src/lib/agent-actions/agent-arm-service.ts (ADR-0010) repeats the validation, the
+ * instant-fire guard and the precondition snapshot for an agent arm of a tail-lane
+ * ladder. Add a new guard there too.
  */
 
 import { NextRequest, NextResponse } from 'next/server';

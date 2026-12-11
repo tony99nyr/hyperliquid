@@ -162,6 +162,11 @@ const envSchema = z.object({
   // would make validateEnv throw app-wide on a bad value): agent-action-config treats
   // a token under 32 characters as not configured.
   AGENT_ACTION_TOKEN: z.string().optional(),
+  // --- Agent arm of a tail-lane ladder (ADR-0010) ---
+  // Kill switch for /api/agent/arm-tail. Default OFF: the endpoint refuses every request.
+  AGENT_ARM_ENABLED: boolFlag('AGENT_ARM_ENABLED'),
+  // Dedicated bearer token for that endpoint only. Under 32 characters = not configured.
+  AGENT_ARM_TOKEN: z.string().optional(),
   // Dedicated bearer token for the NAS watcher to call /api/cockpit/ladder/fire-rung
   // (P1d). Separate from ADMIN_SECRET so the watcher never holds the admin credential.
   LADDER_CRON_SECRET: z.string().min(1).optional(),
@@ -211,6 +216,8 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): CockpitEnv
     EVENT_PREP_CRON_ENABLED: source.EVENT_PREP_CRON_ENABLED,
     AGENT_ACTIONS_ENABLED: source.AGENT_ACTIONS_ENABLED,
     AGENT_ACTION_TOKEN: source.AGENT_ACTION_TOKEN,
+    AGENT_ARM_ENABLED: source.AGENT_ARM_ENABLED,
+    AGENT_ARM_TOKEN: source.AGENT_ARM_TOKEN,
     IAMROSSI_STANCE_URL: source.IAMROSSI_STANCE_URL,
     IAMROSSI_STANCE_ACCESS_CLIENT_ID: source.IAMROSSI_STANCE_ACCESS_CLIENT_ID,
     IAMROSSI_STANCE_ACCESS_CLIENT_SECRET: source.IAMROSSI_STANCE_ACCESS_CLIENT_SECRET,

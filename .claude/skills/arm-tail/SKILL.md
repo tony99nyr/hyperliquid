@@ -15,11 +15,15 @@ contract is in `docs/LADDER_DESK_PLAYBOOK.md` ("Tail lane contract").
 2. Run the 4-skeptic panel (event, technical, quant, flow). Each seat states P(+2R). The
    vote has no authority: fix or accept each defect and say which.
 3. Run `pnpm skill:review-ladder --id <id>`. Clear every blocker.
-4. Write the ledger row before the arm:
+4. Write the ledger row before the arm, and after the last edit of the ladder:
    `pnpm skill:decision-ledger add --setup tail-campaign ... --decision armed --panel event=..,technical=..,quant=..,flow=.. --ladder <id> --write`
-5. Dry run: `pnpm skill:arm-tail --ladder <id>`. Read every problem line.
+5. Checks only: `pnpm skill:arm-tail --ladder <id>` (the full id). Read every problem line.
 6. Arm: `pnpm skill:arm-tail --ladder <id> --arm`.
 7. Tell the operator at once: the entry, the stop and the loss at the stop.
+
+The script calls production (`POST /api/agent/arm-tail`). It needs `AGENT_ACTION_URL` and
+`AGENT_ARM_TOKEN` in `.env.local`, and `AGENT_ARM_ENABLED=true` in production. On an
+HTTP 500 or a timeout the outcome is unknown: read the ladder status before any retry.
 
 ## Discipline
 
