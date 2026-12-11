@@ -82,7 +82,7 @@ export function agentArmProblems(input: AgentArmInput): string[] {
       // A row older than the last edit of the ladder holds a panel read of other prices.
       const rowMs = Date.parse(row.createdAt);
       const editMs = Date.parse(ladder.updatedAt);
-      if (!Number.isFinite(rowMs) || !Number.isFinite(editMs) || rowMs < editMs) problems.push('The ladder changed after the ledger row was written. Run the panel on the current ladder and write a new row.');
+      if (!Number.isFinite(rowMs) || !Number.isFinite(editMs) || rowMs < editMs) problems.push('The ladder changed after the ledger row was written. Draft a new ladder, run the panel on it and write its row.');
       const missing = missingPanelSeats(row.panelProbs);
       if (missing.length > 0) problems.push(`The ledger row has no panel probability for: ${missing.join(', ')}.`);
     }

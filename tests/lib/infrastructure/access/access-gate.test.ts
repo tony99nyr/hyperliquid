@@ -33,10 +33,10 @@ describe('readAccessGateConfig', () => {
 });
 
 describe('isAccessExemptPath', () => {
-  it.each(['/api/cron/ladder-watch', '/api/cron/auto-exit', '/api/agent/action'])('exempts %s', (p) => {
+  it.each(['/api/cron/ladder-watch', '/api/cron/auto-exit', '/api/agent/action', '/api/agent/arm-tail'])('exempts %s', (p) => {
     expect(isAccessExemptPath(p)).toBe(true);
   });
-  it.each(['/', '/cockpit', '/api/auth/login', '/api/cron', '/api/agent/action-x', '/api/agent/actions', '/api/cockpit/ladder/arm'])(
+  it.each(['/', '/cockpit', '/api/auth/login', '/api/cron', '/api/agent/action-x', '/api/agent/actions', '/api/agent/arm-tail-x', '/api/agent/arm', '/api/cockpit/ladder/arm'])(
     'checks %s',
     (p) => {
       expect(isAccessExemptPath(p)).toBe(false);

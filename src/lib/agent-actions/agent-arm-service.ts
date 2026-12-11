@@ -43,7 +43,8 @@ async function completedClose(coin: string, now: number): Promise<number | null>
   const result = await fetchCandles(coin, '15m', now - 8 * QUARTER_MS, now).catch(() => null);
   if (!result || result.stale || result.error) return null;
   const done = result.candles.filter((candle) => candle.timestamp + QUARTER_MS <= now).at(-1);
-  if (!done || now - (done.timestamp + QUARTER_MS) >= 2 * QUARTER_MS) return null;
+  // Only the candle of the interval that ended last counts: an older close can hide a new trigger.
+  if (!done || now - (done.timestamp + QUARTER_MS) >= QUARTER_MS) return null;
   return Number.isFinite(done.close) && done.close > 0 ? done.close : null;
 }
 
@@ -55,7 +56,7 @@ async function completedClose(coin: string, now: number): Promise<number | null>
 async function entryGateHits(rungs: ArmRung[], coins: string[]): Promise<string[] | null> {
   const now = Date.now();
   const [mids, closes] = await Promise.all([
-    fetchAllMids().catch(() => null),
+    fetchAllMids(validateEnv().HL_NETWORK, { uncached: true }).catch(() => null),
     Promise.all(coins.map((coin) => completedClose(coin, now))),
   ]);
   const closeOf = new Map(coins.map((coin, index) => [coin, closes[index]]));
@@ -142,7 +143,8 @@ export async function agentArmTailLadder(input: { ladderId: string; arm: boolean
   const preconditionHash = hashPreconditionSnapshot(buildPreconditionSnapshot(ladder.rungs, live));
   const cloidByRungId = Object.fromEntries(ladder.rungs.map((rung) => [rung.id, `${ladder.id}:${rung.id}`]));
 
-  // The reads above take seconds. Read the prices again just before the transition.
+  // The reads above take seconds. Read a fresh mark again just before the transition
+  // (the candle read can come from the 30 s cache).
   const lateHits = await entryGateHits(armRungs, coins);
   if (lateHits == null || lateHits.length > 0) {
     const late = lateHits == null ? ['A mark or a completed 15m candle did not read at the final check.'] : lateHits.map((hit) => `Entry gate: ${hit}.`);

@@ -50,7 +50,7 @@ in `src/lib/infrastructure/auth/access-gate-business-logic.ts`. Production env:
 - `HL_ACCESS_ADMIN_EMAILS`: the allowed sign-in emails, comma-separated.
 - `HL_ACCESS_HOST`: optional, default `hl.iamrossi.com`.
 
-The check skips `/api/cron/*` and `/api/agent/action`: those keep their bearer secrets, and
+The check skips `/api/cron/*`, `/api/agent/action` and `/api/agent/arm-tail`: those keep their bearer secrets, and
 their callers keep using the `vercel.app` URL. The PIN gate stays as a second layer.
 Under enforce, `/api/cockpit/risk-exit` takes only a signed-in browser: its cron-bearer path
 no longer works from outside (no machine calls it today). No script calls a checked

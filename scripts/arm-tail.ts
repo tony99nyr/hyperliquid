@@ -49,7 +49,12 @@ run(async () => {
     signal: AbortSignal.timeout(TIMEOUT_MS),
     // A redirect (for example to a Cloudflare Access login page) must not read as success.
     redirect: 'manual',
+  }).catch((error: unknown) => {
+    line(`The request failed: ${error instanceof Error ? error.message : String(error)}`);
+    line('The outcome is UNKNOWN: read the ladder status before any retry.');
+    return null;
   });
+  if (!res) { process.exitCode = 1; return; }
   const text = await res.text();
   line(`HTTP ${res.status}`);
   const body = parseAnswer(text);

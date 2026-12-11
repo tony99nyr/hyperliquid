@@ -43,7 +43,7 @@ export function readAccessGateConfig(env: Record<string, string | undefined>): A
 
 /** The routes with their own bearer secret. The check never runs on them. */
 export function isAccessExemptPath(pathname: string): boolean {
-  return pathname.startsWith('/api/cron/') || pathname === '/api/agent/action';
+  return pathname.startsWith('/api/cron/') || pathname === '/api/agent/action' || pathname === '/api/agent/arm-tail';
 }
 
 export type AccessOutcome =
