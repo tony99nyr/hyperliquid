@@ -42,20 +42,21 @@ run(async () => {
   if (!baseUrl || !/^https:\/\//.test(baseUrl)) throw new Error('AGENT_ACTION_URL is not set to an https URL.');
   if (!token) throw new Error('AGENT_ARM_TOKEN is not set.');
 
-  const res = await fetch(`${baseUrl}/api/agent/arm-tail`, {
+  // A failed request or a failed body read can come after the arm: the outcome is unknown.
+  const answer = await fetch(`${baseUrl}/api/agent/arm-tail`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ ladderId, arm }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
     // A redirect (for example to a Cloudflare Access login page) must not read as success.
     redirect: 'manual',
-  }).catch((error: unknown) => {
+  }).then(async (res) => ({ res, text: await res.text() })).catch((error: unknown) => {
     line(`The request failed: ${error instanceof Error ? error.message : String(error)}`);
     line('The outcome is UNKNOWN: read the ladder status before any retry.');
     return null;
   });
-  if (!res) { process.exitCode = 1; return; }
-  const text = await res.text();
+  if (!answer) { process.exitCode = 1; return; }
+  const { res, text } = answer;
   line(`HTTP ${res.status}`);
   const body = parseAnswer(text);
   if (!body) {
