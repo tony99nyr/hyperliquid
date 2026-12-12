@@ -17,12 +17,24 @@ const PANEL = path.join(STUDY_CACHE_ROOT, 'htf-replay');
 
 interface Listing { coin: string; delisted: boolean; firstFunding: number | null; bars4h: number; bars1d: number; fundingRows: number; lastBar: number | null; error?: string }
 
+class NoFundingYet extends Error {}
+
 async function firstFunding(coin: string): Promise<number | null> {
   try {
     const raw = JSON.parse(await readFile(path.join(PANEL, `v2-firstfunding-${coin}.json`), 'utf8')) as { value?: number | null };
     if (typeof raw.value === 'number') return raw.value;
   } catch { /* not in the panel: ask Hyperliquid */ }
-  return cachedJson(OUT, `firstfunding-${coin}.json`, () => hlFirstFunding(coin));
+  // Do not cache a null: a new perp has no funding row in its first hour.
+  try {
+    return await cachedJson(OUT, `firstfunding-${coin}.json`, async () => {
+      const first = await hlFirstFunding(coin);
+      if (first === null) throw new NoFundingYet();
+      return first;
+    });
+  } catch (error) {
+    if (error instanceof NoFundingYet) return null;
+    throw error;
+  }
 }
 
 async function main(): Promise<void> {

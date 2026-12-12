@@ -94,9 +94,13 @@ function main() {
   const now = Date.now();
   const feed = manifest.parse(read(join(folder, 'manifest.json')));
   if (feed.fetchedAt > now || now - feed.fetchedAt > 4 * hour) throw new Error('Need a fresh manifest');
-  const listings = feed.listings.map(({ coin, firstFunding }) => {
-    if (!firstFunding || firstFunding > feed.fetchedAt) throw new Error('Missing or future listing time');
-    return { coin, firstFunding };
+  // A perp with no funding settlement yet has no listing time. Skip it, do not stop the lane.
+  const unlisted = feed.listings.filter((l) => l.firstFunding === null).map((l) => l.coin);
+  if (unlisted.length) console.log('No first funding yet, skipped: ' + unlisted.join(', '));
+  const listings = feed.listings.flatMap(({ coin, firstFunding }) => {
+    if (firstFunding === null) return [];
+    if (!firstFunding || firstFunding > feed.fetchedAt) throw new Error('Future listing time for ' + coin);
+    return [{ coin, firstFunding }];
   });
   if (!listings.length || new Set(listings.map((l) => l.coin)).size !== listings.length)
     throw new Error('Invalid universe');

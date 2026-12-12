@@ -77,3 +77,18 @@ Each change writes a new file. Repeated scans do not create new trades.
 Protect this folder and continue scanning through final settlement.
 This journal is separate from the main scout scorecard. No deployment,
 automatic capture or wallet access is part of this registration.
+
+## Known differences between the replay and the forward drafter
+
+The cross-review of 12 December 2026 found two places where the historical replay is
+looser than the frozen forward rule. The frozen rule and the drafter are right. The
+replay stays as it ran, so that its result hashes still reproduce.
+
+- Capacity. The replay checks the three-position cap at entry. The drafter reserves the
+  slot four hours earlier, at draft time. The replay can admit a ticket that the drafter
+  refuses. A separate replay by the desk with no cap at all (94 listings, mean +6.7% net
+  a trade) gives the same sign and size, so the cap does not make the result.
+- Zero-volume bars. The replay scores a bar with zero volume. The drafter blocks on it.
+  The cached data holds no zero-volume bar in any distribution window (0 of 3,478).
+
+Forward evidence comes only from the drafter journal. Do not add replay trades to it.
