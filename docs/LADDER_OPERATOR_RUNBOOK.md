@@ -151,7 +151,9 @@ The listing-short drafter turns each new native Hyperliquid perp into one LIVE l
 
 **The instant-fire confirmation.** The arm route shows the INSTANT-FIRE confirmation because the price gate is already met. That is expected for this lane. Run the 4-skeptic panel first, then confirm it or skip the draft. Do not change the levels: the rule is frozen.
 
-**After the entry.** The 12% stop rests on the exchange. If the stop fills, the ladder stays armed until its expiry (6 hours after the cover time) and its close rung finds no position. HL holds one position per coin, so the close rung would close any later short on that coin at the cover time.
+**The preview is wrong on purpose-built gates.** The card and the arm preview size the rung at the price gate, so they show a size in the billions of coins and a stop near $0. Ignore both. The dollar risk ($30) and the notional (about $250) are right, and the fire sizes at the live mark.
+
+**After the entry.** The 12% stop rests on the exchange. HL holds one position per coin, so the close rung would close any short on that coin at the cover time. Housekeeping therefore disarms a ladder of this lane that never entered (15 minutes after its entry deadline), or that entered and is flat again (two account reads). It runs on every full tick, with the flag on or off, and each disarm pings Discord. A cap refusal waits: the drafter decides that coin again each cycle until 30 minutes before its entry time.
 
 ## htf-trend drafts
 

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   LISTING_HOLD_MS, LISTING_MAX_CONCURRENT, LISTING_MIN_LEAD_MS, buildListingShortLadderPlan, decideListing, isStaleListingDraft,
   listingEntryMs, listingPlanNumbers, listingShortAlertMessage, listingShortSkipMessage, listingShortTitle, newListings,
-  openListingLadders, parseKnownCoins, parseListingShortTitle, serialiseKnownCoins,
+  openListingLadders, parseKnownCoins, parseListingShortTitle, serialiseKnownCoins, LISTING_SPENT_GRACE_MS, listingClosedArmedOpener,
+  listingSpentReason, listingSpentDisarmMessage, probeBatch,
 } from '@/lib/ladder/listing-short-alert-business-logic';
 import { validateLadderForArm, resolveArmRung } from '@/lib/ladder/ladder-arm-business-logic';
 import { deriveSetupType } from '@/lib/skills/ladder-expectancy-business-logic';
@@ -73,7 +74,7 @@ describe('listing-short plan', () => {
     const message = listingShortAlertMessage(sig, 'abcdefgh123456', 'https://example.test/');
     expect(message).toContain('NEWCOIN'); expect(message).toContain('abcdefgh'); expect(message).toContain('2026-12-21 08:00');
     expect(message).toContain('https://example.test/cockpit?tab=ladders'); expect(message).not.toContain('—');
-    for (const reason of ['missed', 'cap', 'unsupported-name'] as const) expect(listingShortSkipMessage('NEWCOIN', reason)).toContain('NOT drafted');
+    for (const reason of ['missed', 'unsupported-name'] as const) expect(listingShortSkipMessage('NEWCOIN', reason)).toContain('NOT drafted');
   });
 });
 
@@ -98,6 +99,36 @@ describe('listing-short decisions', () => {
     const book = [draft, asLadder('armed'), asLadder('draft', undefined, 'ordinary ladder')];
     expect(openListingLadders(book, ENTRY)).toBe(2);
     expect(openListingLadders(book, ENTRY + 2 * HOUR)).toBe(1); // the stale draft frees its slot
+  });
+});
+
+describe('listing-short spent ladders', () => {
+  const late = ENTRY + HOUR + LISTING_SPENT_GRACE_MS;
+  const short = [{ coin: 'NEWCOIN', side: 'short' as const }];
+  const armed = asLadder('armed');
+  const entered = { ...armed, rungs: armed.rungs.map((r, i) => (i === 0 ? { ...r, status: 'fired' as const } : r)) };
+  it('looks only at its own armed ladders, after the entry deadline plus the grace', () => {
+    expect(listingClosedArmedOpener(armed, late - 1)).toBeNull();
+    expect(listingClosedArmedOpener(armed, late)?.action).toBe('open');
+    expect(listingClosedArmedOpener(asLadder('draft'), late)).toBeNull();
+    expect(listingClosedArmedOpener({ ...armed, title: 'ordinary ladder' }, late)).toBeNull();
+  });
+  it('is spent when it never entered, or entered and is flat', () => {
+    expect(listingSpentReason(armed, late, short, false)).toBe('never-entered');
+    expect(listingSpentReason(armed, late - 1, [], false)).toBeNull();
+    expect(listingSpentReason(armed, late, short, true)).toBeNull(); // a fire on record: may have entered, and a short is open
+    expect(listingSpentReason(armed, late, [], true)).toBe('flat');
+    expect(listingSpentReason(entered, late, short, true)).toBeNull();
+    expect(listingSpentReason(entered, late, [{ coin: 'NEWCOIN', side: 'long' }], true)).toBe('flat');
+    expect(listingSpentDisarmMessage(armed, 'flat')).toContain('ladder-i');
+  });
+  it('rotates the probe batch so no coin is starved', () => {
+    const coins = ['A', 'B', 'C', 'D', 'E'];
+    expect(probeBatch(['A', 'B'], 0)).toEqual(['A', 'B']);
+    expect(probeBatch(coins, 0)).toEqual(['A', 'B', 'C']);
+    expect(probeBatch(coins, 3 * 600_000)).toEqual(['D', 'E', 'A']);
+    const seen = new Set(Array.from({ length: 5 }, (_, i) => probeBatch(coins, i * 600_000)).flat());
+    expect(seen.size).toBe(5);
   });
 });
 

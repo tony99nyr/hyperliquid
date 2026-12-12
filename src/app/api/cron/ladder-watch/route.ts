@@ -120,10 +120,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       : { skipped: 'throttled' };
     //  - listing-short alert: for each new native perp, auto-DRAFT a low-size LIVE short
     //    ladder (fixed entry time, 12% stop, scheduled cover) and ping the operator. DRAFT
-    //    only, never arms. Flag-gated (default OFF), fail-soft.
-    const listingShortAlert = fullTick && isListingShortAlertEnabled()
-      ? await runListingShortAlertCycle(Date.now()).catch((e) => ({ error: extractErrorMessage(e) }))
-      : { skipped: fullTick ? 'disabled' : 'throttled' };
+    //    only, never arms. DRAFTING is flag-gated (default OFF), fail-soft. Its housekeeping
+    //    runs with the flag on or off: it disarms a spent listing-short ladder.
+    const listingShortAlert = fullTick
+      ? await runListingShortAlertCycle(Date.now(), { draft: isListingShortAlertEnabled() }).catch((e) => ({ error: extractErrorMessage(e) }))
+      : { skipped: 'throttled' };
     //  - event prep: default OFF gives the existing reminder. ON atomically drafts
     //    the pair at T-30 and alerts the operator. Arming remains manual.
     const eventPrepAlert = fullTick

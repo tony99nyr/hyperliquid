@@ -13,11 +13,15 @@
  *   - EXIT: one CLOSE rung with notBeforeMs = entry + 6 days. Its price gate is always met,
  *     so it closes on the first tick after that time. No target, no adds, no stop move.
  *
+ * HL holds one position per coin, so the close rung would close ANY short on the coin at
+ * the cover time. The service therefore disarms an armed ladder of this lane that never
+ * entered, or that entered and is flat again (listingSpentReason).
+ *
  * This module shapes a draft and decides which drafts to make. The operator arms.
  */
 
 import type { CreateLadderInput } from './ladder-service';
-import { entryGateClosed, type LadderWithRungs } from './ladder-types';
+import { entryGateClosed, type LadderRung, type LadderSide, type LadderWithRungs } from './ladder-types';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -148,12 +152,10 @@ export function listingShortAlertMessage(sig: ListingShortSignal, ladderId: stri
 export type ListingSkipReason = 'missed' | 'cap' | 'already-drafted' | 'unsupported-name';
 
 /** The Discord note for a listing the lane did not draft. PURE. */
-export function listingShortSkipMessage(coin: string, reason: Exclude<ListingSkipReason, 'already-drafted'>): string {
+export function listingShortSkipMessage(coin: string, reason: 'missed' | 'unsupported-name'): string {
   const why = reason === 'missed'
-    ? 'the drafter saw it too late to arm before the entry time'
-    : reason === 'cap'
-      ? `${LISTING_MAX_CONCURRENT} ladders of this lane are already open`
-      : 'the fire path reads marks by the upper-case name, so a mixed-case coin could never fire';
+    ? `no draft could be made in time to arm before the entry (seen too late, or ${LISTING_MAX_CONCURRENT} ladders of this lane were open)`
+    : 'the fire path reads marks by the upper-case name, so a mixed-case coin could never fire';
   return `🆕 **listing-short: ${coin} is a new perp, NOT drafted**: ${why}. No action is needed.`;
 }
 
@@ -169,7 +171,8 @@ export function isStaleListingDraft(l: LadderWithRungs, now: number): boolean {
 }
 
 /** Ladders of this drafter that hold a slot: every draft that can still enter, and every
- *  armed ladder (an armed ladder holds its slot until it is done, disarmed or expired). */
+ *  armed ladder. The service disarms a spent armed ladder, so a ladder that never entered
+ *  or that is flat again frees its slot within minutes. */
 export function openListingLadders(ladders: LadderWithRungs[], now: number): number {
   return ladders.filter((l) => parseListingShortTitle(l.title) && (l.status === 'armed' || (l.status === 'draft' && !isStaleListingDraft(l, now)))).length;
 }
@@ -185,6 +188,61 @@ export function decideListing(input: { coin: string; firstFundingMs: number; now
   if (input.now > listingEntryMs(input.firstFundingMs) - LISTING_MIN_LEAD_MS) return { action: 'skip', reason: 'missed' };
   if (input.openLadders >= LISTING_MAX_CONCURRENT) return { action: 'skip', reason: 'cap' };
   return { action: 'draft' };
+}
+
+// --- Spent armed ladders ----------------------------------------------------------------
+
+export interface ListingBookPosition {
+  coin: string;
+  side: LadderSide;
+}
+
+/** The spent check waits this long past the entry deadline, so a fire that the watcher
+ *  started just before the deadline has its `ladder_fires` row and its position on record. */
+export const LISTING_SPENT_GRACE_MS = 15 * 60 * 1000;
+
+/** The opener of an ARMED ladder of this drafter whose entry gate closed at least
+ *  LISTING_SPENT_GRACE_MS ago, else null. Only these ladders can be disarmed as spent. */
+export function listingClosedArmedOpener(l: LadderWithRungs, now: number): LadderRung | null {
+  if (l.status !== 'armed' || !parseListingShortTitle(l.title)) return null;
+  const o = opener(l);
+  return o && entryGateClosed(o, now - LISTING_SPENT_GRACE_MS) ? o : null;
+}
+
+export type ListingSpentReason = 'never-entered' | 'flat';
+
+/**
+ * Why an ARMED ladder of this drafter has nothing left to manage, or null when it still
+ * has work:
+ *   - `never-entered`: the opener is not `fired` and has NO fire of any status on record;
+ *   - `flat`: it entered, or may have entered, and the account holds no short on its coin
+ *     (the stop filled, or the operator closed it).
+ * `positions` MUST come from a fresh, successful account read. `openerFireOnRecord` MUST
+ * come from a successful `ladder_fires` read that counts EVERY status: a `failed` fire can
+ * be an unknown outcome with a late fill, so any fire counts as "may have entered".
+ */
+export function listingSpentReason(l: LadderWithRungs, now: number, positions: ListingBookPosition[], openerFireOnRecord: boolean): ListingSpentReason | null {
+  const o = listingClosedArmedOpener(l, now);
+  if (!o) return null;
+  if (o.status !== 'fired' && !openerFireOnRecord) return 'never-entered';
+  const coin = o.coin.toUpperCase();
+  return positions.some((p) => p.coin.toUpperCase() === coin && p.side === o.side) ? null : 'flat';
+}
+
+/** The Discord note for a housekeeping disarm. PURE (the caller sends it). */
+export function listingSpentDisarmMessage(l: LadderWithRungs, reason: ListingSpentReason): string {
+  const why = reason === 'never-entered'
+    ? 'its entry window closed and it never entered'
+    : 'it entered and the account now holds no short on the coin';
+  return `🧹 **listing-short housekeeping: disarmed \`${l.id.slice(0, 8)}\`** (${l.title}): ${why}. A disarm moves no money and cancels no order.`;
+}
+
+/** The coins to probe this cycle: at most `max`, starting at an offset that moves every
+ *  10 minutes, so coins that keep failing or have no funding yet cannot starve the rest. */
+export function probeBatch(coins: string[], now: number, max: number = LISTING_MAX_PROBES_PER_CYCLE): string[] {
+  if (coins.length <= max) return coins;
+  const start = Math.floor(now / (10 * 60 * 1000)) % coins.length;
+  return Array.from({ length: max }, (_, i) => coins[(start + i) % coins.length]);
 }
 
 // --- Known-universe state ---------------------------------------------------------------
