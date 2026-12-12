@@ -177,6 +177,19 @@ export function validateLadderForArm(input: ValidateLadderInput): ValidateLadder
         warnings.push(`rung ${r.seq}: the entry deadline must not be after expiry`);
       }
     }
+    // Scheduled exit (optional, reduce/close only): a real instant before the expiry. An
+    // entry must never carry one (active_from is the entry's time gate), and a time at or
+    // after the expiry would look armed but could never fire.
+    const notBefore: unknown = r.triggerMeta?.notBeforeMs;
+    if (notBefore !== undefined) {
+      if (r.action !== 'reduce' && r.action !== 'close') {
+        warnings.push(`rung ${r.seq}: notBeforeMs is an EXIT time gate (reduce/close): it can never gate an entry or a stop move`);
+      } else if (!(typeof notBefore === 'number' && Number.isFinite(notBefore) && notBefore > 0)) {
+        warnings.push(`rung ${r.seq}: notBeforeMs is not a valid time, so this rung could never fire`);
+      } else if (input.expiresAtMs != null && notBefore >= input.expiresAtMs) {
+        warnings.push(`rung ${r.seq}: notBeforeMs must be BEFORE expiry, or this rung could never fire`);
+      }
+    }
     // stop_move rungs: price trigger + a valid, risk-reducing destination. The full
     // tighter-than-current check needs the LIVE resting stop, so it lives at fire;
     // arm-time validates shape + the side-relative ordering that IS knowable.

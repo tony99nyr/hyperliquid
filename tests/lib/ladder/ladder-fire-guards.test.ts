@@ -340,6 +340,23 @@ describe('performLadderRungFire: a reduce/close acts only on a position of the r
     expect(setRungStatus).toHaveBeenCalledWith('r2', 'fired');
   });
 
+  it('holds a scheduled close before its notBeforeMs: no claim, no order, the rung stays pending', async () => {
+    loadPosition.mockResolvedValue(held('long'));
+    const timed = (notBeforeMs: unknown) => closeRung({ triggerKind: 'price_above', triggerPx: 1e-9, triggerMeta: { notBeforeMs } as LadderRung['triggerMeta'] });
+    for (const notBefore of [NOW + 1, 'later', null]) {
+      getLadderWithRungs.mockResolvedValue(ladder({}, [openRung({ status: 'fired' }), timed(notBefore)]));
+      expect((await performLadderRungFire({ ladderId: 'L1', rungId: 'r2', now: NOW })).skipped).toBe('before-not-before');
+    }
+    expect(claimRungFire).not.toHaveBeenCalled();
+    expect(executeIntent).not.toHaveBeenCalled();
+    expect(setRungStatus).not.toHaveBeenCalled();
+    expect(disarmLadder).not.toHaveBeenCalled();
+    getLadderWithRungs.mockResolvedValue(ladder({}, [openRung({ status: 'fired' }), timed(NOW)]));
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r2', now: NOW });
+    expect(res.fired).toBe(true);
+    expect(executeIntent.mock.calls[0][0]).toMatchObject({ coin: 'ETH', side: 'sell', reduceOnly: true });
+  });
+
   it('REFUSES a position on the other side: no order, the rung ends skipped', async () => {
     loadPosition.mockResolvedValue(held('short'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r2', now: NOW });

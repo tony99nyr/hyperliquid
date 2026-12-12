@@ -771,6 +771,8 @@ export interface HlPerpAsset {
   name: string;
   szDecimals: number;
   maxLeverage?: number;
+  /** True for a perp that Hyperliquid has delisted (it stays in the universe). */
+  isDelisted?: boolean;
 }
 
 /**

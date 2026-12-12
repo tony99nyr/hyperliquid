@@ -62,7 +62,7 @@ import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
 import { validateEnv } from '@/lib/env/env';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
-import { ladderWindowState, entryGateClosed, ACTS_ON_LIVE_POSITION, WATCH_CANDLE_MS } from './ladder-types';
+import { ladderWindowState, entryGateClosed, rungBeforeNotBefore, ACTS_ON_LIVE_POSITION, WATCH_CANDLE_MS } from './ladder-types';
 import { bookHeatUsd } from './ladder-risk-business-logic';
 import { checkCircuitBreaker } from '@/lib/risk/circuit-breaker-service';
 import { findAllStops, findOpenStop } from '@/lib/trading/stop-order-service';
@@ -185,6 +185,9 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
   // 3b) Entry deadline (same predicate as the watcher): an open/add past its
   // triggerMeta.entryDeadlineMs never enters. Restrictive only; no claim is spent.
   if (entryGateClosed(rung, now)) return skip('past-entry-deadline');
+  // 3b2) Scheduled exit (same predicate as the watcher): a rung before its
+  // triggerMeta.notBeforeMs does not fire yet. Restrictive only; no claim is spent.
+  if (rungBeforeNotBefore(rung, now)) return skip('before-not-before');
   // 3c) Trend entry pause: a trend-follow open/add enters only on a readable stance that
   // has not flipped. Restrictive only (exits and stop moves never wait); no claim is spent.
   if (isTrendEntryRung(ladder.title, rung)) {

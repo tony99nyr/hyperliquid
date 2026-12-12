@@ -153,6 +153,7 @@ const envSchema = z.object({
   // expression) and pings Discord. DRAFT only, the operator arms. Default OFF. Enabling
   // it starts the live pre-registration count (docs/scout/PREREGISTRATION_htf-trend-live.md).
   HTF_TREND_ALERT_ENABLED: boolFlag('HTF_TREND_ALERT_ENABLED'),
+  LISTING_SHORT_ALERT_ENABLED: boolFlag('LISTING_SHORT_ALERT_ENABLED'),
   // Cron drafts event straddles at T-30. Drafts stay unarmed; default OFF.
   EVENT_PREP_CRON_ENABLED: boolFlag('EVENT_PREP_CRON_ENABLED'),
   // --- Scoped agent actions (ADR-0009) ---
@@ -213,6 +214,7 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): CockpitEnv
     TREND_ALERT_ENABLED: source.TREND_ALERT_ENABLED,
     RUNAWAY_ALERT_ENABLED: source.RUNAWAY_ALERT_ENABLED,
     HTF_TREND_ALERT_ENABLED: source.HTF_TREND_ALERT_ENABLED,
+    LISTING_SHORT_ALERT_ENABLED: source.LISTING_SHORT_ALERT_ENABLED,
     EVENT_PREP_CRON_ENABLED: source.EVENT_PREP_CRON_ENABLED,
     AGENT_ACTIONS_ENABLED: source.AGENT_ACTIONS_ENABLED,
     AGENT_ACTION_TOKEN: source.AGENT_ACTION_TOKEN,

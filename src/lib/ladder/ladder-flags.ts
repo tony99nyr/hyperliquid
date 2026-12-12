@@ -50,6 +50,12 @@ export function isHtfTrendAlertEnabled(): boolean {
   return validateEnv().HTF_TREND_ALERT_ENABLED;
 }
 
+/** When ON, the ladder-watch cron auto-DRAFTS a low-size LIVE short ladder + pings Discord
+ *  for each new native perp (the listing-short lane). DRAFT only, never arms. Default OFF. */
+export function isListingShortAlertEnabled(): boolean {
+  return validateEnv().LISTING_SHORT_ALERT_ENABLED;
+}
+
 export function isEventPrepCronEnabled(): boolean {
   return validateEnv().EVENT_PREP_CRON_ENABLED;
 }

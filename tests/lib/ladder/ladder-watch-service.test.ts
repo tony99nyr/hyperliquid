@@ -214,6 +214,20 @@ describe('runLadderWatchTick', () => {
     expect(performLadderRungFire).toHaveBeenCalledWith(expect.objectContaining({ rungId: 'r1' }));
   });
 
+  it('does not send a scheduled exit to the fire path before its notBeforeMs, and sends it from that time on', async () => {
+    const now = 1_700_000_000_000;
+    const bars = [candle(1900, now - 30 * 60_000), candle(2050, now - 15 * 60_000 - 1), candle(9999, now - 1)];
+    fetchCandles.mockResolvedValue({ candles: bars, stale: false });
+    const close = (notBeforeMs: number) => openRung({ id: 'r2', seq: 2, action: 'close', triggerPx: 1e-9, riskUsd: null, stopFrac: null, triggerMeta: { notBeforeMs } });
+    getLadderWithRungs.mockResolvedValue(ladder([openRung({ status: 'fired' }), close(now + 1)]));
+    await runLadderWatchTick({ now });
+    expect(performLadderRungFire).not.toHaveBeenCalled();
+    getLadderWithRungs.mockResolvedValue(ladder([openRung({ status: 'fired' }), close(now)]));
+    await runLadderWatchTick({ now });
+    expect(performLadderRungFire).toHaveBeenCalledTimes(1);
+    expect(performLadderRungFire).toHaveBeenCalledWith(expect.objectContaining({ rungId: 'r2' }));
+  });
+
   it('does not fire a trend open whose completed close is past a pending reduce trigger', async () => {
     const reduce = openRung({ id: 'r2', seq: 2, action: 'reduce', reduceFrac: 0.4, triggerPx: 2040, cloid: 'L1:r2' });
     getLadderWithRungs.mockResolvedValue({ ...ladder([openRung(), reduce]), title: 'ETH trend-follow long — 8h bullish 84%' });

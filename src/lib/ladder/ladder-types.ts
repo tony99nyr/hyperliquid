@@ -152,6 +152,11 @@ export interface RungTriggerMeta {
    *  and it never gates an exit. The ladder's expiry is separate, so the management
    *  rungs of an already-fired entry keep working until expires_at. */
   entryDeadlineMs?: number;
+  /** REDUCE/CLOSE rungs (optional): epoch ms before which this rung may not fire (see
+   *  rungBeforeNotBefore). It makes a scheduled exit: "close at this time". RESTRICTIVE
+   *  ONLY: it can delay an exit, never cause one, and the exchange stop protects the
+   *  position while the rung waits. Arm validation refuses it on any other action. */
+  notBeforeMs?: number;
 }
 
 /** Is this rung's ENTRY gate closed at `now`? ONE predicate for the watcher and the fire
@@ -163,6 +168,16 @@ export function entryGateClosed(rung: { action: RungAction; triggerMeta: RungTri
   const deadline: unknown = rung.triggerMeta?.entryDeadlineMs;
   if (deadline === undefined) return false;
   return !(typeof deadline === 'number' && Number.isFinite(deadline) && deadline > 0) || now >= deadline;
+}
+
+/** Is `now` before this rung's `triggerMeta.notBeforeMs`? ONE predicate for the watcher
+ *  and the fire path. Fail-closed: a value that is present but not a positive finite
+ *  number (null included) counts as "not yet", so the rung never fires on a malformed
+ *  time. Only an absent key means "no time gate". */
+export function rungBeforeNotBefore(rung: { triggerMeta: RungTriggerMeta | null }, now: number): boolean {
+  const notBefore: unknown = rung.triggerMeta?.notBeforeMs;
+  if (notBefore === undefined) return false;
+  return !(typeof notBefore === 'number' && Number.isFinite(notBefore) && notBefore > 0) || now < notBefore;
 }
 
 /** The armed plan. */

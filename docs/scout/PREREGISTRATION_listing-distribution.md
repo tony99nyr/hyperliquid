@@ -92,3 +92,10 @@ replay stays as it ran, so that its result hashes still reproduce.
   The cached data holds no zero-volume bar in any distribution window (0 of 3,478).
 
 Forward evidence comes only from the drafter journal. Do not add replay trades to it.
+
+## Live test (12 December 2026)
+
+The operator chose to forward-test the rule live at small size and not to wait for this
+paper count. The live terms and bars are in
+[PREREGISTRATION_listing-short-live.md](PREREGISTRATION_listing-short-live.md). This paper
+registration stays as written. Its drafter stays off and has no scheduler.

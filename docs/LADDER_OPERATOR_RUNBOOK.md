@@ -59,6 +59,10 @@ Drafter flag (not a firing switch): `HTF_TREND_ALERT_ENABLED` (default OFF every
 the htf-trend drafting. Housekeeping of armed htf ladders runs with the flag off too. Only the operator sets it, in the Vercel dashboard, then redeploys. See
 "htf-trend drafts" below.
 
+Drafter flag (not a firing switch): `LISTING_SHORT_ALERT_ENABLED` (default OFF everywhere) turns
+on the listing-short drafter. Only the operator sets it, in the Vercel dashboard, then
+redeploys. See "listing-short drafter" below.
+
 "Go live for manual trading" does **not** imply autonomous firing — that's the separate
 `LADDER_AUTOFIRE_ENABLED` gate. To **stop all autonomous firing instantly**, flip
 `LADDER_AUTOFIRE_ENABLED=false` on Vercel (the fire path re-checks it every fire). To stop
@@ -134,6 +138,20 @@ enforced:
 | CRITICAL "claim kept, outcome unknown" on a straddle leg | The open's outcome is unknown (e.g. a timeout after send), so the OCO group claim is kept and the sibling leg cannot fire. **Recovery is manual:** check HL for a fill first. If filled, manage the position (its stop is resting). If genuinely unfilled, re-prep the straddle (`pnpm straddle:prep`, fresh group id). Never hand-release the claim without checking the exchange. |
 | Health shows `no-data` | Every candle feed is stale. Health holds at the neutral score by design: during a feed outage the catastrophe net is the exchange-resting stop, which needs no feed from us. Restore the feed; do not act on the neutral score. |
 | Ladder expired with a position still open, or the residual cannot be verified | Check the live HL position and latest resting stop. The exchange stop stays in place, including a stop moved before expiry. Trailing, adds, and reduces have stopped. Decide whether to manage or close the position manually. The residual alert pages once per ladder. |
+
+## listing-short drafter
+
+The listing-short drafter turns each new native Hyperliquid perp into one LIVE low-size short draft. It runs on the full ticks of the watcher. It never arms or fires. The terms and bars are in [PREREGISTRATION_listing-short-live.md](./scout/PREREGISTRATION_listing-short-live.md). Enable or disable it with `LISTING_SHORT_ALERT_ENABLED` in the Vercel dashboard (operator only), then redeploy. The cron response field is `listingShortAlert`.
+
+**The first run.** The first run after the enable stores the current perp universe in the `listing-short` row of `scout_heartbeat` and drafts nothing. Only a perp listed after that run can become a draft. If that row is deleted, the next run stores the universe again.
+
+**The ping.** A Discord message from `HL Listing Desk` announces each draft, and each listing that the drafter did not draft (seen too late, two ladders already open, or a mixed-case coin name). The draft appears about a day before the entry time.
+
+**The times.** The ladder enters at a fixed time: the first UTC 4h boundary after the first funding hour, plus 24 h. The entry gate closes one hour later. The close rung covers 6 days after the entry time. Both rungs show a price gate near zero: the gate is always met on purpose, and the times do the work (`active_from` for the entry, `notBeforeMs` on the close rung).
+
+**The instant-fire confirmation.** The arm route shows the INSTANT-FIRE confirmation because the price gate is already met. That is expected for this lane. Run the 4-skeptic panel first, then confirm it or skip the draft. Do not change the levels: the rule is frozen.
+
+**After the entry.** The 12% stop rests on the exchange. If the stop fills, the ladder stays armed until its expiry (6 hours after the cover time) and its close rung finds no position. HL holds one position per coin, so the close rung would close any later short on that coin at the cover time.
 
 ## htf-trend drafts
 

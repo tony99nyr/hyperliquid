@@ -12,6 +12,7 @@
 
 import type { LadderWithRungs } from '@/lib/ladder/ladder-types';
 import { parseHtfTrendTitle } from '@/lib/ladder/htf-trend-alert-business-logic';
+import { parseListingShortTitle } from '@/lib/ladder/listing-short-alert-business-logic';
 import { TAIL_SETUP_TYPE, tailLaneOf } from '@/lib/ladder/tail-lane-business-logic';
 import { EARLY_JITTER_MS, ENTRY_MATCH_WINDOW_MS, entryOid, type OwnerFill, type OwnerLedger } from '@/lib/ladder/ladder-outcome-business-logic';
 import type { HlFill } from '@/lib/hyperliquid/hyperliquid-info-service';
@@ -154,6 +155,9 @@ export function deriveSetupType(ladder: Pick<LadderWithRungs, 'rungs' | 'title'>
   // family, so the live pre-registration reads a clean count. The full title must match,
   // the same test the drafter uses to recognise its own ladders.
   if (parseHtfTrendTitle(ladder.title)) return `htf-trend-${side}`;
+  // The listing-short drafter ("XYZ listing-short 2026-12-20 08:00 UTC (auto-draft, ...)"):
+  // its own family for the live pre-registration count. The full title must match.
+  if (parseListingShortTitle(ladder.title)) return 'listing-short';
   // The tail lane ("BTC tail-campaign long ..."): one ledger family, with no side suffix.
   if (tailLaneOf(ladder.title)) return TAIL_SETUP_TYPE;
   const kind = opens[0]?.triggerKind ?? 'price_above';

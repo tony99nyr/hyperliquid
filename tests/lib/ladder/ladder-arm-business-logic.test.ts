@@ -116,6 +116,30 @@ describe('validateLadderForArm: entry deadline', () => {
   });
 });
 
+describe('validateLadderForArm: scheduled exit (notBeforeMs)', () => {
+  const HOUR = 60 * 60 * 1000;
+  const warn = (rungs: ArmRung[]) => validateLadderForArm(input({ expiresAtMs: NOW + 24 * HOUR, rungs })).warnings;
+  const exit = (notBeforeMs: unknown, over: Partial<ArmRung> = {}) =>
+    rung({ seq: 2, action: 'close', triggerPx: 2100, stopPx: null, triggerMeta: { notBeforeMs } as ArmRung['triggerMeta'], ...over });
+
+  it('accepts a close with a time before the expiry', () => {
+    expect(warn([rung(), exit(NOW + 2 * HOUR)])).toHaveLength(0);
+  });
+  it('refuses a malformed time', () => {
+    for (const bad of [null, '2026-12-09', Number.NaN, -1, 0]) {
+      expect(warn([rung(), exit(bad)]).some((w) => /notBeforeMs is not a valid time/.test(w))).toBe(true);
+    }
+  });
+  it('refuses a time at or after the expiry (the rung could never fire)', () => {
+    expect(warn([rung(), exit(NOW + 24 * HOUR)]).some((w) => /BEFORE expiry/.test(w))).toBe(true);
+  });
+  it('refuses the time gate on an entry or a stop move', () => {
+    expect(warn([rung({ triggerMeta: { notBeforeMs: NOW + HOUR } })]).some((w) => /EXIT time gate/.test(w))).toBe(true);
+    const move = exit(NOW + HOUR, { action: 'stop_move', triggerMeta: { notBeforeMs: NOW + HOUR, moveTo: 'breakeven' } });
+    expect(warn([rung(), move]).some((w) => /EXIT time gate/.test(w))).toBe(true);
+  });
+});
+
 describe('validateLadderForArm — pyramiding guardrails (§2)', () => {
   const base = rung({ seq: 1, action: 'open', entryPx: 2000, sizeCoins: 1, stopPx: 1900, triggerPx: 2000 });
 

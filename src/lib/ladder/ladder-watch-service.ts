@@ -15,7 +15,7 @@ import { isLadderAutofireEnabled, isLadderLiveEnabled } from './ladder-flags';
 import { listLadders, getLadderWithRungs, markLadderExpired, disarmLadder } from './ladder-service';
 import { evaluateLadderRungs, type RungMarketSnapshot } from './ladder-trigger-evaluator';
 import { snapshotFromCandleResult } from './ladder-watch-business-logic';
-import { ladderWindowState, entryGateClosed, isHtfChannelExitName, WATCH_CANDLE_MS } from './ladder-types';
+import { ladderWindowState, entryGateClosed, rungBeforeNotBefore, isHtfChannelExitName, WATCH_CANDLE_MS } from './ladder-types';
 import { computeMomentumIndicators } from './ladder-momentum-service';
 import { computeHtfExitIndicators } from './ladder-htf-exit-service';
 import { checkCircuitBreaker } from '@/lib/risk/circuit-breaker-service';
@@ -154,7 +154,8 @@ export async function runLadderWatchTick(args: { now: number; skipLadderIds?: Re
     let threw = false;
     // An open/add past its entry deadline is not evaluated (the fire path re-checks).
     // The ladder stays armed: its management rungs still serve an entry that fired in time.
-    const evals = evaluateLadderRungs(l.rungs.filter((r) => !entryGateClosed(r, args.now)), snapshots);
+    // A scheduled exit before its notBeforeMs is not evaluated either (same re-check).
+    const evals = evaluateLadderRungs(l.rungs.filter((r) => !entryGateClosed(r, args.now) && !rungBeforeNotBefore(r, args.now)), snapshots);
     for (const e of evals) {
       if (!e.conditionMet) continue;
       rungsMet++;

@@ -14,9 +14,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronBearer } from '@/lib/infrastructure/auth/auth';
-import { getLadderCronSecret, isReversionAlertEnabled, isTrendAlertEnabled, isRunawayAlertEnabled, isHtfTrendAlertEnabled, isEventPrepCronEnabled } from '@/lib/ladder/ladder-flags';
+import { getLadderCronSecret, isReversionAlertEnabled, isTrendAlertEnabled, isRunawayAlertEnabled, isHtfTrendAlertEnabled, isListingShortAlertEnabled, isEventPrepCronEnabled } from '@/lib/ladder/ladder-flags';
 import { runRunawayAlertCycle } from '@/lib/ladder/runaway-alert-service';
 import { runHtfTrendAlertCycle } from '@/lib/ladder/htf-trend-alert-service';
+import { runListingShortAlertCycle } from '@/lib/ladder/listing-short-alert-service';
 import { runReversionAlertCycle } from '@/lib/ladder/reversion-alert-service';
 import { runEventPrepCron } from '@/lib/ladder/event-prep-cron-service';
 import { isDailyPruneWindow, pruneCockpitHistory } from '@/lib/cockpit/history-prune-service';
@@ -117,6 +118,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const htfTrendAlert = fullTick
       ? await runHtfTrendAlertCycle(Date.now(), { draft: isHtfTrendAlertEnabled() }).catch((e) => ({ error: extractErrorMessage(e) }))
       : { skipped: 'throttled' };
+    //  - listing-short alert: for each new native perp, auto-DRAFT a low-size LIVE short
+    //    ladder (fixed entry time, 12% stop, scheduled cover) and ping the operator. DRAFT
+    //    only, never arms. Flag-gated (default OFF), fail-soft.
+    const listingShortAlert = fullTick && isListingShortAlertEnabled()
+      ? await runListingShortAlertCycle(Date.now()).catch((e) => ({ error: extractErrorMessage(e) }))
+      : { skipped: fullTick ? 'disabled' : 'throttled' };
     //  - event prep: default OFF gives the existing reminder. ON atomically drafts
     //    the pair at T-30 and alerts the operator. Arming remains manual.
     const eventPrepAlert = fullTick
@@ -128,7 +135,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const historyPrune = fullTick && isDailyPruneWindow(new Date())
       ? await pruneCockpitHistory().then(() => ({ pruned: true })).catch((e) => ({ pruned: false, error: extractErrorMessage(e) }))
       : throttled;
-    return NextResponse.json({ ok: summary.fireErrors === 0, ...summary, fullTick, leaderGuard, expiryAlerts, priceAlerts, scoutHeartbeats, stewardProposals, reversionAlert, trendAlert, runawayAlert, htfTrendAlert, trendFlipGuard, eventPrepAlert, historyPrune });
+    return NextResponse.json({ ok: summary.fireErrors === 0, ...summary, fullTick, leaderGuard, expiryAlerts, priceAlerts, scoutHeartbeats, stewardProposals, reversionAlert, trendAlert, runawayAlert, htfTrendAlert, listingShortAlert, trendFlipGuard, eventPrepAlert, historyPrune });
   } catch (e) {
     await pingHealthcheck(hcUrl, 'fail');
     return NextResponse.json({ ok: false, error: extractErrorMessage(e) }, { status: 500 });

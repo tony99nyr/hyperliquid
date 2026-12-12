@@ -408,6 +408,20 @@ export async function fetchFundingHistory(coin: string, startTime: number, endTi
 }
 
 /**
+ * The time of a perp's FIRST funding row, rounded to the hour, or null when the coin has
+ * no funding row yet (a perp listed in the last hour). THROWS on a failed or malformed
+ * read, so a caller never takes an outage for "no funding yet".
+ */
+export async function fetchFirstFundingTime(coin: string): Promise<number | null> {
+  const raw = await hlInfoPost<Array<{ time?: number }>>({ type: 'fundingHistory', coin: coin.trim(), startTime: 0 });
+  if (!Array.isArray(raw)) throw new Error(`fundingHistory(${coin}): unexpected response`);
+  if (raw.length === 0) return null;
+  const time = raw[0]?.time;
+  if (typeof time !== 'number' || !Number.isFinite(time) || time <= 0) throw new Error(`fundingHistory(${coin}): first row has no time`);
+  return Math.round(time / 3_600_000) * 3_600_000;
+}
+
+/**
  * PURE: the hourly funding rate effective at `t` = the most recent funding sample
  * at or before `t` (series must be time-ascending). 0 when none precedes `t`.
  */
