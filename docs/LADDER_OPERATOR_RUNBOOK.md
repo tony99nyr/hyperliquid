@@ -153,7 +153,7 @@ The listing-short drafter turns each new native Hyperliquid perp into one LIVE l
 
 **The preview is wrong on purpose-built gates.** The card and the arm preview size the rung at the price gate, so they show a size in the billions of coins and a stop near $0. Ignore both. The dollar risk ($30) and the notional (about $250) are right, and the fire sizes at the live mark.
 
-**After the entry.** The 12% stop rests on the exchange. HL holds one position per coin, so the close rung would close any short on that coin at the cover time. Housekeeping therefore disarms a ladder of this lane that never entered (15 minutes after its entry deadline), or that entered and is flat again (two account reads). It runs on every full tick, with the flag on or off, and each disarm pings Discord. A cap refusal waits: the drafter decides that coin again each cycle until 30 minutes before its entry time.
+**After the entry.** The 12% stop rests on the exchange. HL holds one position per coin, so the close rung acts on any short on that coin at the cover time. The fire path refuses the scheduled close when the ladder's own open did not fill. One case is left: the stop fills and another short opens on the same coin before the next housekeeping pass (about 10 minutes). Do not open a second short on a coin while a listing-short ladder on that coin is armed. Housekeeping therefore disarms a ladder of this lane that never entered (15 minutes after its entry deadline), or that entered and is flat again (two account reads). It runs on every full tick, with the flag on or off, and each disarm pings Discord. A cap refusal waits: the drafter decides that coin again each cycle until 30 minutes before its entry time.
 
 ## htf-trend drafts
 

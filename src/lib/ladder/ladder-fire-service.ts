@@ -188,6 +188,14 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
   // 3b2) Scheduled exit (same predicate as the watcher): a rung before its
   // triggerMeta.notBeforeMs does not fire yet. Restrictive only; no claim is spent.
   if (rungBeforeNotBefore(rung, now)) return skip('before-not-before');
+  // A scheduled exit belongs to the entry of its own ladder. HL holds one position per
+  // coin, so without this check the rung would close a short or long that another lane
+  // or the operator opened. When the ladder has an open rung on the coin and none of
+  // them filled, the scheduled exit never fires. Restrictive only; no claim is spent.
+  if (rung.triggerMeta?.notBeforeMs !== undefined) {
+    const ownOpeners = ladder.rungs.filter((r) => r.action === 'open' && r.coin.toUpperCase() === rung.coin.toUpperCase());
+    if (ownOpeners.length > 0 && !ownOpeners.some((r) => r.status === 'fired')) return skip('scheduled-exit-own-entry-not-filled');
+  }
   // 3c) Trend entry pause: a trend-follow open/add enters only on a readable stance that
   // has not flipped. Restrictive only (exits and stop moves never wait); no claim is spent.
   if (isTrendEntryRung(ladder.title, rung)) {

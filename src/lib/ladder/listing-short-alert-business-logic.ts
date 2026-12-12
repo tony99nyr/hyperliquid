@@ -233,7 +233,7 @@ export function listingSpentReason(l: LadderWithRungs, now: number, positions: L
 export function listingSpentDisarmMessage(l: LadderWithRungs, reason: ListingSpentReason): string {
   const why = reason === 'never-entered'
     ? 'its entry window closed and it never entered'
-    : 'it entered and the account now holds no short on the coin';
+    : 'it entered and the account now holds no short on the coin (the stop, the scheduled cover or a manual close)';
   return `🧹 **listing-short housekeeping: disarmed \`${l.id.slice(0, 8)}\`** (${l.title}): ${why}. A disarm moves no money and cancels no order.`;
 }
 

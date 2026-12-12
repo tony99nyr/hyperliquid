@@ -357,6 +357,17 @@ describe('performLadderRungFire: a reduce/close acts only on a position of the r
     expect(executeIntent.mock.calls[0][0]).toMatchObject({ coin: 'ETH', side: 'sell', reduceOnly: true });
   });
 
+  it('never fires a scheduled close when the ladder own open did not fill, even with a same-side position on the coin', async () => {
+    loadPosition.mockResolvedValue(held('long')); // another lane's position
+    const timed = closeRung({ triggerKind: 'price_above', triggerPx: 1e-9, triggerMeta: { notBeforeMs: NOW } });
+    for (const status of ['pending', 'failed', 'skipped', 'cancelled'] as const) {
+      getLadderWithRungs.mockResolvedValue(ladder({}, [openRung({ status }), timed]));
+      expect((await performLadderRungFire({ ladderId: 'L1', rungId: 'r2', now: NOW })).skipped).toBe('scheduled-exit-own-entry-not-filled');
+    }
+    expect(claimRungFire).not.toHaveBeenCalled();
+    expect(executeIntent).not.toHaveBeenCalled();
+  });
+
   it('REFUSES a position on the other side: no order, the rung ends skipped', async () => {
     loadPosition.mockResolvedValue(held('short'));
     const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r2', now: NOW });

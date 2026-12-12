@@ -131,11 +131,18 @@ async function ping(message: string): Promise<boolean> {
 async function disarmSpent(armed: LadderWithRungs[], now: number, out: ListingShortAlertResult): Promise<void> {
   const candidates = armed.filter((l) => listingClosedArmedOpener(l, now));
   if (candidates.length === 0) return;
+  let fired: Set<string>;
+  let positions: ListingBookPosition[] | null;
   try {
-    const fired = await openersWithFireOnRecord(candidates.map((l) => listingClosedArmedOpener(l, now)!.id));
-    const positions = await readPositions();
+    fired = await openersWithFireOnRecord(candidates.map((l) => listingClosedArmedOpener(l, now)!.id));
+    positions = await readPositions();
     if (!positions) throw new Error('account read failed or stale');
-    for (const l of candidates) {
+  } catch (e) {
+    out.errors.push(`housekeeping: ${errText(e)}: no armed ladder disarmed this cycle`);
+    return;
+  }
+  for (const l of candidates) {
+    try {
       const o = listingClosedArmedOpener(l, now)!;
       const reason = listingSpentReason(l, now, positions, fired.has(o.id));
       if (!reason) continue;
@@ -149,9 +156,9 @@ async function disarmSpent(armed: LadderWithRungs[], now: number, out: ListingSh
       if (!(await disarmLadder(l.id, 'listing-short-spent'))) continue; // done or expired meanwhile
       out.disarmedSpent.push(l.id);
       if (!(await ping(listingSpentDisarmMessage(l, reason)))) out.errors.push(`housekeeping ${l.id.slice(0, 8)}: disarmed but the Discord ping FAILED`);
+    } catch (e) {
+      out.errors.push(`housekeeping ${l.id.slice(0, 8)}: ${errText(e)}`);
     }
-  } catch (e) {
-    out.errors.push(`housekeeping: ${errText(e)}: no armed ladder disarmed this cycle`);
   }
 }
 
@@ -204,7 +211,8 @@ export async function runListingShortAlertCycle(now: number = Date.now(), opts: 
         // The earlier cycle made the draft but did not finish (a failed ping, a failed
         // state write or a failed read). Send the ping again: a duplicate beats a lost one.
         result.notDrafted.push({ coin, reason: decision.reason });
-        if (await ping(listingShortAlertMessage(sig, existing[0], validateEnv().COCKPIT_BASE_URL))) handled.push(coin);
+        // Past the arm cutoff the "arm before" ping would mislead: mark the coin as handled.
+        if (now > entryMs - LISTING_MIN_LEAD_MS || (await ping(listingShortAlertMessage(sig, existing[0], validateEnv().COCKPIT_BASE_URL)))) handled.push(coin);
         else result.errors.push(`${coin}: draft ${existing[0].slice(0, 8)} exists but the Discord ping FAILED: the next cycle sends it again`);
         continue;
       }

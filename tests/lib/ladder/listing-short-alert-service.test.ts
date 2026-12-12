@@ -115,6 +115,13 @@ describe('runListingShortAlertCycle', () => {
     expect(JSON.parse(stateWrites[0]).known).toContain('NEWCOIN');
   });
 
+  it('sends no late arm ping for an existing draft past the arm cutoff, and marks the coin as handled', async () => {
+    titleIds = [['earlier-ladder']];
+    const result = await runListingShortAlertCycle(ENTRY);
+    expect(result.notDrafted[0].reason).toBe('already-drafted'); expect(mocks.sendDiscord).not.toHaveBeenCalled();
+    expect(JSON.parse(stateWrites[0]).known).toContain('NEWCOIN');
+  });
+
   it('keeps only the EARLIEST draft when an overlapping cycle made one first, whatever the ids sort to', async () => {
     titleIds = [[], ['zz-earlier-ladder', 'created-ladder-123']];
     const result = await runListingShortAlertCycle(NOW);
