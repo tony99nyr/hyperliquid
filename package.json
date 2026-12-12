@@ -44,6 +44,7 @@
     "watch": "tsx --tsconfig tsconfig.scripts.json scripts/watch.ts",
     "trader-watch": "tsx --tsconfig tsconfig.scripts.json scripts/trader-watch.ts",
     "vault-watch": "tsx --tsconfig tsconfig.scripts.json scripts/vault-watch.ts",
+    "scout:listing-drafts": "node --import tsx scripts/scout-listing-drafts.ts",
     "scout:lanes": "tsx --tsconfig tsconfig.scripts.json scripts/scout-lanes.ts",
     "cron:nas": "tsx --tsconfig tsconfig.scripts.json scripts/nas-prod-crons.ts",
     "research-trader-worker": "tsx --tsconfig tsconfig.scripts.json scripts/research-trader-worker.ts",

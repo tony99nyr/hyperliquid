@@ -46,6 +46,11 @@ At 2026-11-23:
 the cockpit Scout tab reads them. Env knobs for the benchmarks:
 `SCOUT_{VAULT,CARRY}_{LOOKBACK_DAYS,NOTIONAL_USD,BAR_USD}`.
 
+The [listing-distribution paper drafter](PREREGISTRATION_listing-distribution.md)
+uses a separate local journal and frozen lane bar. It defaults off.
+It cannot submit an order through `scout:trade`. Run it only against
+fresh local captures as described in its registration.
+
 ## What the directional lane traded (historical: the lane is KILLED)
 
 Kept as the record of the original decision model. All values from
