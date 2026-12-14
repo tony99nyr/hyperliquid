@@ -45,9 +45,9 @@ const LANE_RULES: readonly string[] = [
   "htf-trend: enter ONLY on the htfTrend breakout directive (completed DAILY close through the 20d channel); ONE entry per coin per 24h (mechanically enforced — a stop-out is NOT re-entered while the directive persists); exits: the 10d-channel daily close-through and the stop (both DAEMON-ENFORCED — the producer auto-closes on the frozen rule), and a close within 24h BEFORE a snapshot.events print (the lane as tested; operator decision 2026-11-30). The executor REFUSES any other model close of an htf-trend position: a rubric badge change, a GO-drop or a profit level is NOT an exit, and the stop is the stored stop of the position. snapshot.refusedCloses lists the closes refused in the last 24h: do not send one again unless an exit now applies. NO fixed target. Risk = the directive's suggestedRiskUsd.",
   "compression-straddle: KILLED 2026-10-26 (kill bar fired). NEVER enter. The scan below is context only; an open position still exits on the 4h close back through BBmid or the stop (DAEMON-ENFORCED).",
   "leader-follow: KILLED 2026-09-03 at its frozen bar (n=15 closed post-registration, net −$18.54; whale-conviction −0.12R at n=10) — can NEVER be opened.",
-  "breakdown-short / reclaim-long: enter ONLY on a rubric GO directive; stop 2.5%; exit when the side drops out of GO.",
+  "breakdown-short / reclaim-long (rubric-crossing): KILLED 2026-12-14 (kill bar fired: net below zero past 21 days with 4 closed). NEVER enter. An open position still exits when the side drops out of GO or on the 2.5% stop.",
   'vault / carry: passive benchmarks — no active management.',
-  "A breakout directive with no open position on the coin is the DEFAULT action — standing down through one requires a concrete disqualifier (breaker halted, degraded feed, cooldown, already positioned, event blackout, portfolio cap). Killed lanes (directional, reversion, trend-follow, leader-follow, compression-straddle) can NEVER be opened.",
+  "A breakout directive with no open position on the coin is the DEFAULT action — standing down through one requires a concrete disqualifier (breaker halted, degraded feed, cooldown, already positioned, event blackout, portfolio cap). Killed lanes (directional, reversion, trend-follow, leader-follow, compression-straddle, breakdown-short, reclaim-long) can NEVER be opened.",
   `PORTFOLIO CAP (mechanical): max 2 same-direction directional positions across the correlated majors (BTC/ETH/SOL/HYPE move as ONE beta bet) — the executor refuses a third.`,
   `EVENT BLACKOUT (mechanical): no new directional entries within 48h BEFORE or 4h AFTER a snapshot.events print — the executor refuses them. EVERY snapshot.events entry gates entries, also one whose note says "Awareness only" (PCE, NFP, PPI): that note is about the live straddle drafter, not about this blackout. An event with entryBlackout=true means do NOT send a directional open (a close, a propose or a stand-down is still allowed); a negative hoursOut means the print was that long ago. Within 24h BEFORE a print, PREFER closing directional positions (a binary print is a coin-flip on a mechanical lane's edge; the forward test should not contain it).`,
   `SIZING (mechanical + policy): use the directive's suggestedRiskUsd (vol-normalized, registered 08-24 — high-vol coins get proportionally fewer dollars so every position carries a comparable vol footprint). riskUsd is clamped to $15 at the executor; a stop tighter than 1% is refused. Expectancy is measured in R — oversizing only ends the test early.`,
@@ -403,17 +403,12 @@ run(async () => {
     line(`Reason: ${inputs.degradedReason}. Do NOT open a trade on this snapshot.`);
     line('Manage existing positions conservatively (favor safety); wait for a fresh feed before any entry.');
   }
-  header('RUBRIC (newest per coin×side — GO crossing = the rubric-crossing paper lane)');
+  header('RUBRIC (newest per coin×side; context only, the rubric-crossing paper lane is KILLED)');
   inputs.rubric
     .slice()
     .sort((a, b) => b.opportunity - a.opportunity)
     .forEach((r) =>
-      line(
-        `${r.coin} ${r.side.padEnd(5)} opp=${Math.round(r.opportunity)} ${r.badge}` +
-          (r.badge === 'GO'
-            ? `  -> if no open position on it: ${r.side === 'short' ? "SHORT lane 'breakdown-short'" : "LONG lane 'reclaim-long'"}, setupType 'rubric-crossing', stop 2.5%; exit when it drops out of GO`
-            : ''),
-      ),
+      line(`${r.coin} ${r.side.padEnd(5)} opp=${Math.round(r.opportunity)} ${r.badge}`),
     );
 
   // CONTEXT ONLY since 08-13: the trend-follow lane is KILLED (n=46, 4% win, −$141 —

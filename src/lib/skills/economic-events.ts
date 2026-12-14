@@ -62,8 +62,8 @@ export const ECONOMIC_EVENTS: EconEvent[] = [
     name: 'FOMC (Jan)',
     atIso: '2027-01-27T19:00:00Z',
     note:
-      'Rate decision 14:00 ET / 19:00 UTC (Jan 26-27 meeting; EST). Date unconfirmed: the Fed calendar (read 2026-11-30 and ' +
-      '2026-12-07) lists it as tentative until the Dec 8-9 meeting confirms it. Binary macro, straddle it.',
+      'Rate decision 14:00 ET / 19:00 UTC (Jan 26-27 meeting; EST). The Fed calendar (read 2026-12-14, after the Dec 8-9 ' +
+      'meeting) lists Jan 26-27. Binary macro, straddle it.',
     straddleCoin: 'BTC',
     prepLeadMinutes: 30,
   },
@@ -71,9 +71,9 @@ export const ECONOMIC_EVENTS: EconEvent[] = [
   // as straddle classes (PREREGISTRATION_catalyst-classes.md). Only FOMC and CPI straddle.
   // BLS Employment Situation normally prints on the first Friday at 08:30 ET.
   // Standard Time applies to these dates, so 08:30 ET = 13:30 UTC.
-  { name: 'NFP (Nov data)', atIso: '2026-12-04T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET (verified BLS schedule 2026-11-16). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
+  // (NFP Nov data, Dec 4, printed before the 2026-12-07 retro; pruned at the 2026-12-14 retro.)
   // NFP Dec data slips a week (the first Friday is New Year's Day): BLS schedules it Jan 8.
-  { name: 'NFP (Dec data)', atIso: '2027-01-08T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET (verified BLS schedule 2026-11-02). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
+  { name: 'NFP (Dec data)', atIso: '2027-01-08T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET (verified BLS schedule 2026-12-14). Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   // Jan-data date verified against the BLS 2027 schedule 2026-11-02; it carries the annual benchmark revision.
   { name: 'NFP (Jan data)', atIso: '2027-02-05T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },
   { name: 'NFP (Feb data)', atIso: '2027-03-05T13:30:00Z', note: 'BLS Employment Situation, 08:30 ET. Awareness only (catalyst-class study).', prepLeadMinutes: 0 },

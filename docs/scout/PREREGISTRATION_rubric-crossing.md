@@ -1,5 +1,7 @@
 # Pre-registration — `rubric-crossing` scout lane (breakdown-short / reclaim-long)
 
+**Verdict: KILL, 2026-12-14.** The bar "net < 0 past 21 days with ≥3 closed" fired on the family: 4 closed, 0% win, −0.62R, net −$17.52. Both lanes are on `KILLED_LANES`. This document is frozen.
+
 **Registered 2026-07-28, BEFORE any lane trade.** Freezes the hypothesis + the
 pass/fail bar. This turns the desk-review conditional shapes **breakdown-short**
 and **reclaim-long** — which we've operated by hand as armed ladders — into a

@@ -43,6 +43,9 @@ export function assertScoutPaperMode(mode: TradingMode): void {
 export const KILLED_LANES: ReadonlySet<string> = new Set([
   'directional', 'reversion', 'trend-follow', 'leader-follow',
   'compression-straddle', // kill bar fired 2026-10-26 (PREREGISTRATION_compression-straddle.md)
+  // rubric-crossing family: kill bar fired 2026-12-14 (net < 0 past 21 days with 3 or more closed;
+  // PREREGISTRATION_rubric-crossing.md). The family bar counts both sides, so both lanes stop.
+  'breakdown-short', 'reclaim-long',
 ]);
 
 /**
@@ -55,8 +58,6 @@ export const KILLED_LANES: ReadonlySet<string> = new Set([
  */
 export const REGISTERED_LANES: ReadonlySet<string> = new Set([
   'htf-trend', // PREREGISTRATION_htf-trend.md
-  'breakdown-short', // PREREGISTRATION_rubric-crossing.md (short side)
-  'reclaim-long', // PREREGISTRATION_rubric-crossing.md (long side)
   'vault', // passive benchmark (HLP buy-hold)
   'carry', // passive benchmark (Δ-neutral funding)
 ]);

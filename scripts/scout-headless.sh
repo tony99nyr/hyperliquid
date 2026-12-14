@@ -82,7 +82,7 @@ beta bet) — the executor refuses a third; pick the strongest directive, not al
 
 Reply with EXACTLY one JSON object on a single line, no prose, one of:
 {"action":"stand-down","note":"<why>"}
-{"action":"open","coin":"ETH","side":"buy|sell","riskUsd":8,"stopFrac":0.03,"leverage":3,"lane":"htf-trend|breakdown-short|reclaim-long|vault|carry","setupType":"donchian-20-10|rubric-crossing|whale-conviction|carry|other","regime":"<one word from the snapshot regime>","thesis":"<the hypothesis being tested>"}
+{"action":"open","coin":"ETH","side":"buy|sell","riskUsd":8,"stopFrac":0.03,"leverage":3,"lane":"htf-trend|vault|carry","setupType":"donchian-20-10|carry|other","regime":"<one word from the snapshot regime>","thesis":"<the hypothesis being tested>"}
 {"action":"close","coin":"ETH","sessionId":"<from snapshot positions>","hypothesisId":"<if known>","fraction":1,"note":"<why>"}
 {"action":"propose","coin":"HYPE","title":"<short specific headline>","body":"<the concrete ladder amendment + the evidence: stall/health/tape numbers>","proposalKind":"exit|bank|stop-tighten|disarm|widen-target","paramPx":63.4}
 

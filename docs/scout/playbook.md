@@ -99,6 +99,10 @@ CONFIDENT TREND (regime bullish/bearish, conf ≥ 55%):
 
 ## Lane: rubric-crossing (pre-registered 2026-07-28 — paper; RETIRES 'directional')
 
+> **KILLED (2026-12-14).** The pre-registered bar fired: net below zero past 21 days with
+> 3 or more closed (4 closed, 0% win, −0.62R). `breakdown-short` and `reclaim-long` are on
+> `KILLED_LANES`; the executor refuses them. The text below is history.
+
 Mechanizes the desk-review breakdown-short / reclaim-long shapes. When the RUBRIC
 section shows a side at GO:
 - SHORT-GO → short, `--lane breakdown-short`; LONG-GO → long, `--lane reclaim-long`.
@@ -915,3 +919,71 @@ the implementation with expectancy or amend the registered rule.
   23 the reminder runs on the NAS. The skill text is stale; follow-up.
 - **No rule changes and no lever verdict moved.** DESK_PROFITABILITY gains no
   entry this week.
+
+### 2026-12-14 review (day 174, weekly retro)
+
+- **Scorecard (deterministic):** the account-level KILL stands (legacy lanes,
+  stopped): net −$95.68 over 124 trades. The run reports 9,280 missing funding
+  hours. htf-trend: 25 closed, 68% win, net +$125.38, run-rate $28/mo,
+  CONTINUE; donchian-20-10 expectancy +0.42R, unchanged. No position is open.
+- **Week's resolutions (4):** the BTC and ETH htf-trend shorts closed on Dec 8
+  (19:41Z and 19:06Z) by exit 3, inside the 24h window before the FOMC print
+  (operator decision of Nov 30). Two SOL breakdown-short (rubric-crossing)
+  trades opened and closed on Dec 11 (14:46Z to 15:56Z, 19:26Z to 20:01Z); the
+  GO badge moved 70, 53, 70 and each trade left by the frozen GO-drop exit at
+  a loss.
+- **rubric-crossing: KILL (pre-registered, not early).** The frozen bar is
+  "net < 0 past 21 days with ≥3 closed", counted on the family. The family is
+  at 4 closed, 0% win, expectancy −0.62R, card net −$17.52; the lane
+  registered on Jul 28. The two SOL trades took the count from 2 to 4, so the
+  bar fired at this review. `breakdown-short` and `reclaim-long` are now on
+  `KILLED_LANES` and off `REGISTERED_LANES`, and the cycle prompt no longer
+  gives a GO-crossing entry line. reclaim-long never traded; the family bar
+  stops both sides. A new rubric lane needs a new pre-registration.
+- **Shadow replay:** htf-trend 38 episodes, 12 matched, 26 missed (68%),
+  beside a ledger n of 25. One new miss, attributed: HYPE short (Dec 7 bar)
+  was refused by the FOMC entry blackout and by the cap of 2 same-direction
+  positions (stand-down rows of Dec 8 00:01Z to 01:11Z). No outage.
+  compression-straddle (KILLED): 24 episodes, 23 missed; the one new miss
+  (HYPE long, Dec 9) is the kill working. The first replay run was
+  rate-limited (stale candles) and replayed nothing; the second run is the
+  one quoted.
+- **Perf report (since last retro), quoted:** "event-straddle | live |
+  COLLECT | n/a | 1 | 1 | $-1.13 | -0.01 r_slip | 1/10" and "tail-campaign |
+  live | COLLECT | n/a | 1 | 1 | $-1.37 | +0.00 r_slip | 1/10". "P5 / P50 /
+  P95: $-2.74 / $-1.13 / $0.00", "Realised live net/month (last 90d): $-0.83"
+  (inputs hash fe429e3f). The report's breakdown-short row shows net −$3.87
+  and −0.27 r for 4 trades; the scorecard card shows −$17.52. The two figures
+  disagree; follow-up. Four proposed markers wait for the operator.
+- **Ledger expectancy:** 33 closed, net $35.91, expectancy +0.02R. Every
+  family COLLECT. event-straddle 9/10 on the family card (the all-time count,
+  not the new registration's count).
+- **Discard vet:** 4 vetted: 3 never triggered, 0 dodged stops, 1 missed
+  target; net hindsight +0.36R. The miss is the CPI short leg f0fd9fd2,
+  disarmed at Dec 10 15:37Z after its entry gate closed at 15:30Z with no
+  fire; it would have fired at 16:00Z for +0.36R. The entry deadline is the
+  registered rule, so the discard was the rule working. One path, no lesson.
+- **Tail lane:** first campaign (BTC short after the CPI print, ladder
+  26ff9c5f) ended at the breakeven stop on Dec 11 17:08Z: 0.00R, net −$1.37.
+  Decision ledger: 3 of 30 attempts, taken 1 (0.00R), benchmark 4 (mean
+  −0.46R), no open row.
+- **Open pre-registration counts (4b):** htf-trend paper 25/20, +2, CONTINUE,
+  0 open. event-straddle entry-deadline: 1 episode (FOMC Dec 9, short leg
+  fired, −0.01 r_slip), 1 no-fire (CPI Dec 10); FOMC 1 fired, CPI 0 fired and
+  1 no-fire. Entry overshoot: one new event leg (FOMC short), not measured
+  this retro. listing-short-live: IN EFFECT since Dec 14, 0 closes, 235 coins
+  seeded, no draft yet. listing-distribution paper: registered, unscheduled.
+  Cross-venue funding-veto capture: NAS-only, not read. Runaway-entries
+  shadow test: not read. Capital rule: reset on Dec 7, count 0; not the first
+  retro of the month. htf-trend-live: DRAFTED, not in effect.
+- **Steward counterfactuals:** 22 scorable, helped 5 / hurt 11, net −$17.74 if
+  followed. Unchanged.
+- **Benchmarks:** HLP buy-hold +$1.89 over 19d on the scorecard. The
+  funding-carry card was not read (the query returned no row); follow-up.
+- **Calendar:** pruned NFP (Nov data) Dec 4. BLS schedule read today: CPI
+  Jan 13 and Feb 11, PPI Jan 14 and Feb 12, NFP Jan 8 and Feb 5, all 08:30;
+  no date moved. The Fed calendar lists Jan 26-27 2027; the Dec 8-9 meeting
+  passed, so the "unconfirmed" note is removed. FOMC (Dec) and CPI (Nov data)
+  prune next retro.
+- **One rule change: the rubric-crossing kill above.** DESK_PROFITABILITY
+  gains a dated entry for it.

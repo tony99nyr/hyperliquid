@@ -132,6 +132,19 @@ it did not apply the amended test. Lane bars v1.1.0 add the test to the card.
 The ladder ledger is at 30 closed, net $49.39, +0.03R. Every family is still
 COLLECT.
 
+## 2026-12-14 review
+
+### Lever 1 (finish the bars): rubric-crossing reached its kill bar
+
+The paper lane rubric-crossing (breakdown-short, reclaim-long) fired its
+pre-registered bar: net below zero past 21 days with 3 or more closed. The
+family stands at 4 closed, 0% win, −0.62R, card net −$17.52. Both lanes are on
+`KILLED_LANES`. The desk-review shapes of the same names stay discretionary
+scaffolding for a panel-gated ladder; the mechanical "enter on GO, leave on the
+GO drop" rule has no edge on this sample. htf-trend is now the only active
+paper experiment. On the live side, listing-short started on Dec 14 with a
+count of zero.
+
 ## How to reproduce the numbers
 
 - **Core numbers:** run `pnpm analysis:profit-review` (`scripts/analysis/profit-review/`).
