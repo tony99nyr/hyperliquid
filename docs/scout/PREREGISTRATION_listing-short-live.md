@@ -1,6 +1,6 @@
 # Pre-registration: listing-short, live at small size
 
-Drafted 2026-12-12. **Status: DRAFTED, NOT in effect.** The registration takes effect, and its count starts at zero, on the date the operator enables `LISTING_SHORT_ALERT_ENABLED` in production. Record that date here: `Enabled on: ____-__-__ (UTC)`.
+Drafted 2026-12-12. **Status: IN EFFECT.** The operator enabled `LISTING_SHORT_ALERT_ENABLED` in production and the count started at zero. `Enabled on: 2026-12-14 (UTC)`. The first drafter run recorded 235 known coins at 00:20 UTC and drafted nothing.
 
 ## Why live, and why small
 
