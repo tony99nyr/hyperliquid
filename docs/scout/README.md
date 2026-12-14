@@ -35,12 +35,12 @@ Supervision and the paper-mode pins: `services/scout-watch/README.md`.
 
 Every scout open must carry a lane on `REGISTERED_LANES`, and a lane on `KILLED_LANES`
 is refused (`src/lib/scout/scout-execution-guard.ts`; that file is the truth).
-At 2026-11-23:
+At 2026-12-14:
 
-- **Registered:** `htf-trend`, `breakdown-short` / `reclaim-long` (rubric crossing), and the passive
-  benchmarks `vault` (HLP) and `carry`.
+- **Registered:** `htf-trend`, and the passive benchmarks `vault` (HLP) and `carry`.
 - **Killed:** `directional`, `reversion`, `trend-follow`, `leader-follow`,
-  `compression-straddle` (kill bar fired 2026-10-26).
+  `compression-straddle` (kill bar fired 2026-10-26), `breakdown-short` / `reclaim-long`
+  (rubric crossing, kill bar fired 2026-12-14).
 
 `pnpm scout:lanes` (on the NAS tick) persists per-lane scorecards to `lane_scorecards`;
 the cockpit Scout tab reads them. Env knobs for the benchmarks:
@@ -70,7 +70,7 @@ Kept as the record of the original decision model. All values from
   (ATR & BB both < 25th pctile = chop), room-too-tight.
 - **Badges:** ≥70 GO (may act), 55–70 WATCH, < 55 or gated NO-EDGE (stand down);
   margin < 12 between sides → NO-EDGE.
-- **Wake triggers (free daemon):** rubric NO-EDGE→GO crossing, score jump ≥15,
+- **Wake triggers (free daemon):** rubric NO-EDGE→GO crossing (context only since the 2026-12-14 kill), score jump ≥15,
   price ≥0.6%/cycle or ≥1% vs a 4h anchor, and risk events (health < 35 or −15,
   within 0.4% of stop).
 - **Levels / horizon:** entry ±0.25·ATR, **stop 1.5·ATR, target 3.0·ATR** (1h

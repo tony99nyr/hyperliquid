@@ -59,7 +59,7 @@ SIZING: use the directive's suggestedRiskUsd (vol-normalized policy, 08-24) when
 directive carries one; otherwise ~8. NEVER more than 15 (executor-clamped). The
 forward test measures expectancy in R; oversizing only trips the paper breaker and
 ends the test early.
-Killed lanes — directional, reversion, trend-follow, leader-follow, compression-straddle — can NEVER be
+Killed lanes — directional, reversion, trend-follow, leader-follow, compression-straddle, breakdown-short, reclaim-long — can NEVER be
 opened (the executor refuses them).
 EVENTS: snapshot.events lists scheduled macro prints (FOMC/CPI/Jackson-Hole class).
 Within 48h before one, and for 4h after it, the executor REFUSES directional opens
