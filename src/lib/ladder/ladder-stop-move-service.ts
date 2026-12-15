@@ -146,7 +146,7 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
   for (let attempt = 0; !confirmed && attempt < 3; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, CONFIRM_RETRY_MS));
     const resting = await closingStopRows(coin, pos.side).catch(() => [] as StopRow[]);
-    confirmed = resting.some((row) => row.oid === newStopOid && (row.sz >= sz * 0.999 || (row.isPositionTpsl === true && row.sz === 0)));
+    confirmed = resting.some((row) => row.oid === newStopOid && (row.sz >= sz * (1 - 1e-9) || (row.isPositionTpsl === true && row.sz === 0)));
   }
   if (!confirmed) {
     await deps.alert(sessionId, `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: the new ${coin} stop @ ${newStop} (oid ${newStopOid}) was accepted but a read does not show it resting at the full size. No old stop was cancelled. Check the ${coin} stops.`);

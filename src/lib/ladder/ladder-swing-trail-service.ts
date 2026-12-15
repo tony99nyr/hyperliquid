@@ -66,9 +66,9 @@ async function ownOpenFillAtMs(coin: string, openFiredAt: number): Promise<numbe
 /**
  * The stop that the frozen rule `swing4h-v1` asks for now, or the reason it asks for no
  * move. A ladder with no filled open never trails (it must not manage a position of
- * another lane). The read has two passes. The first counts the bars from the claim time
- * of the open: it needs no fills read, and it never misses a move (an earlier start can
- * only add a bar). When it finds a move, the second pass reads the account fills, proves
+ * another lane). The read has two passes. The first counts the bars from the earliest
+ * time the open can have filled (its claim time less the margin): it needs no fills read,
+ * and an earlier start can only add a swing. When it finds a move, the second pass reads the account fills, proves
  * that the held position is the one that open started, and counts the bars again from the
  * real fill time. THROWS on a failed read and on a feed fault (the fire path skips and pages).
  */
@@ -101,7 +101,8 @@ export async function readSwingTrailStop(args: {
     return protective ? { stopPx, skip: null } : { stopPx: null, skip: 'swing-trail: the swing is at or through the mark' };
   };
 
-  const first = stopFrom(openFire.firedAt);
+  // The fill can carry a time up to the margin before the claim (clock difference).
+  const first = stopFrom(openFire.firedAt - FILLS_MARGIN_MS);
   if (first.stopPx == null) return first;
   const fillAtMs = await ownOpenFillAtMs(coin, openFire.firedAt);
   if (fillAtMs == null) return { stopPx: null, skip: 'swing-trail: the held position is not the one this ladder opened (its campaign ended)', ended: true };
