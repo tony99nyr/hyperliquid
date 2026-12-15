@@ -16,6 +16,8 @@ interface StopMoveDeps {
 }
 
 const skip = (reason: string): LadderFireResult => ({ fired: false, skipped: reason });
+/** The wait between two reads that look for a new stop among the resting orders. */
+const CONFIRM_RETRY_MS = 250;
 
 /**
  * STOP_MOVE — ratchet the position's RESTING stop to triggerMeta.moveTo. RISK-REDUCING
@@ -139,8 +141,13 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
   }
   // Cancel nothing until a read shows the new stop RESTING at the full size: an accepted
   // order that filled or rests short must not cost the position its older stops.
-  const resting = await closingStopRows(coin, pos.side).catch(() => [] as StopRow[]);
-  const confirmed = resting.some((row) => row.oid === newStopOid && (row.sz >= sz * 0.999 || (row.isPositionTpsl === true && row.sz === 0)));
+  // The open-orders read can lag the placement by a moment: read up to three times.
+  let confirmed = false;
+  for (let attempt = 0; !confirmed && attempt < 3; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, CONFIRM_RETRY_MS));
+    const resting = await closingStopRows(coin, pos.side).catch(() => [] as StopRow[]);
+    confirmed = resting.some((row) => row.oid === newStopOid && (row.sz >= sz * 0.999 || (row.isPositionTpsl === true && row.sz === 0)));
+  }
   if (!confirmed) {
     await deps.alert(sessionId, `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: the new ${coin} stop @ ${newStop} (oid ${newStopOid}) was accepted but a read does not show it resting at the full size. No old stop was cancelled. Check the ${coin} stops.`);
   }

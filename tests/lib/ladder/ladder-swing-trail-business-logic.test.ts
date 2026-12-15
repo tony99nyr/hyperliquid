@@ -24,7 +24,8 @@ describe('swingTrailBars', () => {
     expect(swingTrailBars(RISE.map((b, i) => (i === 1 ? { ...b, low: Number.NaN } : b)), T0, T0 + 5 * SWING_BAR_MS).skip).toMatch(/malformed/);
     expect(swingTrailBars(RISE.map((b, i) => (i === 1 ? { ...b, close: 200 } : b)), T0, T0 + 5 * SWING_BAR_MS).skip).toMatch(/malformed/);
     expect(swingTrailBars(RISE, Number.NaN, T0).skip).toMatch(/no usable time/);
-    expect(swingTrailBars(RISE, T0 + 10, T0).skip).toMatch(/no usable time/);
+    // An open that fired in this same tick is an ordinary wait, not a fault.
+    expect(swingTrailBars(RISE, T0 + 10, T0)).toMatchObject({ skip: 'swing-trail: no completed 4h bar since the entry', fault: false });
     // Two different bars of one time are a feed fault; a repeated equal bar is not.
     expect(swingTrailBars([...RISE, bar(2, 90, 109, 108)], T0, T0 + 5 * SWING_BAR_MS)).toMatchObject({ skip: 'swing-trail: two different 4h bars have one time', fault: true });
     expect(swingTrailBars([...RISE, RISE[2]], T0, T0 + 5 * SWING_BAR_MS).skip).toBeNull();

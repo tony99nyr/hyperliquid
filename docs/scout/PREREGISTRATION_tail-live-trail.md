@@ -52,10 +52,11 @@ For each armed campaign from this date, the retro records beside the ledger row:
 ## Limits
 
 - The live stop moves up to 15 minutes after the 4h close, and the shadow moves at the close.
-- The live bars start two minutes after the claim of the open, so an open that fires in the
-  last two minutes of a 4h bar starts one bar later than the shadow.
+- The live bars start at the exchange fill of the open, read from the account fills. The
+  shadow starts at its trigger time. The two can differ by one bar at a 4h boundary.
 - The live trail moves only when the account fills show that the held position is the one
-  the ladder opened. A read that fails moves nothing and pages the operator.
+  the ladder opened (its opening fill is within three minutes of the open's claim). A read
+  that fails moves nothing and pages the operator.
 - The live bars are HL 4h candles. The shadow builds its 4h bars from 1h candles. Both sit
   on the UTC 4h grid.
 - The trail stops at the ladder expiry. The resting stop stays on the exchange.

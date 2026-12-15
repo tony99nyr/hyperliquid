@@ -330,6 +330,15 @@ describe('performLadderRungFire — a live stop move never cancels a stop that i
     expect(writeAnalysisLog.mock.calls.map((call) => String(call[0].message)).join(' ')).toMatch(/does not show it resting at the full size\. No old stop was cancelled/);
   });
 
+  it('two rows of one order that disagree move nothing', async () => {
+    fetchClearinghouseState.mockResolvedValue(account(1));
+    findOpenStops.mockResolvedValue([{ ...base, triggerPx: 1910 }, { ...base, triggerPx: 1880 }]);
+    const res = await performLadderRungFire({ ladderId: 'L1', rungId: 'r1', now: NOW });
+    expect(res.skipped).toMatch(/^cannot-read/);
+    expect(placeStopOnHl).not.toHaveBeenCalled();
+    expect(cancelStopOnHl).not.toHaveBeenCalled();
+  });
+
   it('an accepted stop with no order id counts as not placed: the old stops rest', async () => {
     fetchClearinghouseState.mockResolvedValue(account(1));
     findOpenStops.mockResolvedValue([base]);
@@ -448,6 +457,23 @@ describe("performLadderRungFire — structural trail (stop_move with moveTo 'swi
     expect(claimRungFire).not.toHaveBeenCalled();
     expect(placeStopOnHl).not.toHaveBeenCalled();
     expect(cancelStopOnHl).not.toHaveBeenCalled();
+  });
+
+  it('ends the rung when no fill since the open opened the held position (it is older than this ladder)', async () => {
+    fetchAllFills.mockResolvedValue(fills([{ coin: 'ETH', side: 'buy', sz: 0.5, time: T0 + BAR, startPosition: 1 }]));
+    expect((await fire()).skipped).toMatch(/^swing-trail: the held position is not the one this ladder opened/);
+    expect(setRungStatus).toHaveBeenCalledWith('r1', 'skipped');
+    expect(placeStopOnHl).not.toHaveBeenCalled();
+  });
+
+  it('counts the bars from the real fill: a fill after the 4h open leaves that bar out', async () => {
+    // The claim is 5 min before T0, but the exchange filled 1 min after T0. The first bar
+    // (which opened before the fill) is out, so the set starts one bar later and has no
+    // confirmed swing yet.
+    fetchAllFills.mockResolvedValue(fills([{ ...openFill, time: T0 + 60_000 }]));
+    const res = await fire();
+    expect(res.fired).toBe(false);
+    expect(placeStopOnHl).not.toHaveBeenCalled();
   });
 
   it('keeps trailing after an add and a partial close of the same campaign', async () => {

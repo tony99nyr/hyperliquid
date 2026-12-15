@@ -32,7 +32,9 @@ const positive = (value: number): boolean => Number.isFinite(value) && value > 0
  * completed one.
  */
 export function swingTrailBars(candles: SwingCandle[], entryAtMs: number, nowMs: number): SwingBarsRead {
-  if (!positive(entryAtMs) || !positive(nowMs) || entryAtMs > nowMs) return { bars: null, skip: 'swing-trail: the entry has no usable time', fault: true };
+  if (!positive(entryAtMs) || !positive(nowMs)) return { bars: null, skip: 'swing-trail: the entry has no usable time', fault: true };
+  // The open can fire in this same tick, after the tick's own start time: an ordinary wait.
+  if (entryAtMs > nowMs) return { bars: null, skip: 'swing-trail: no completed 4h bar since the entry', fault: false };
   const firstT = Math.ceil(entryAtMs / SWING_BAR_MS) * SWING_BAR_MS;
   const lastT = Math.floor(nowMs / SWING_BAR_MS) * SWING_BAR_MS - SWING_BAR_MS;
   if (lastT < firstT) return { bars: null, skip: 'swing-trail: no completed 4h bar since the entry', fault: false };
