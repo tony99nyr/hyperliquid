@@ -21,6 +21,11 @@ describe('fullCoverStopPx', () => {
     expect(fullCoverStopPx('long', [], 16)).toBeNull();
   });
 
+  it('counts a repeated order row once', () => {
+    // One real stop of 0.5 at 110, returned twice, does not cover a position of 1.
+    expect(fullCoverStopPx('long', [row(1, 110, 0.5), row(1, 110, 0.5)], 1)).toBeNull();
+  });
+
   it('counts a size-0 position-attached stop as full cover', () => {
     expect(fullCoverStopPx('long', [row(1, 104, 0, true)], 16)).toBe(104);
   });
@@ -28,17 +33,17 @@ describe('fullCoverStopPx', () => {
 
 describe('stopMoveReducesRisk', () => {
   it('judges against the full-cover price, not the first row', () => {
-    const rows = [row(2, 103, 4), row(1, 104, 12)];
-    expect(stopMoveReducesRisk('long', rows, 16, 103.5)).toBe(true); // lifts the add's part
-    expect(stopMoveReducesRisk('long', rows, 16, 103)).toBe(false);
-    expect(stopMoveReducesRisk('long', rows, 16, 102)).toBe(false);
-    expect(stopMoveReducesRisk('short', [row(1, 96, 16)], 16, 95)).toBe(true);
-    expect(stopMoveReducesRisk('short', [row(1, 96, 16)], 16, 97)).toBe(false);
+    const cover = fullCoverStopPx('long', [row(2, 103, 4), row(1, 104, 12)], 16);
+    expect(stopMoveReducesRisk('long', cover, 103.5)).toBe(true); // lifts the add's part
+    expect(stopMoveReducesRisk('long', cover, 103)).toBe(false);
+    expect(stopMoveReducesRisk('long', cover, 102)).toBe(false);
+    expect(stopMoveReducesRisk('short', 96, 95)).toBe(true);
+    expect(stopMoveReducesRisk('short', 96, 97)).toBe(false);
   });
 
   it('a full-size stop always reduces risk when part of the position is uncovered', () => {
-    expect(stopMoveReducesRisk('long', [row(1, 104, 12)], 16, 90)).toBe(true);
-    expect(stopMoveReducesRisk('long', [], 16, 90)).toBe(true);
+    expect(stopMoveReducesRisk('long', fullCoverStopPx('long', [row(1, 104, 12)], 16), 90)).toBe(true);
+    expect(stopMoveReducesRisk('long', null, 90)).toBe(true);
   });
 });
 

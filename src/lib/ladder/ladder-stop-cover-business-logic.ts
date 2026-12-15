@@ -25,7 +25,9 @@ const tighter = (side: LadderSide, a: number, b: number): boolean => (side === '
  * stop), so any full-size stop reduces risk.
  */
 export function fullCoverStopPx(side: LadderSide, rows: StopRow[], positionSz: number): number | null {
-  const sorted = [...rows].sort((a, b) => (side === 'long' ? b.triggerPx - a.triggerPx : a.triggerPx - b.triggerPx));
+  // HL can repeat an order row: one order must not count twice toward the cover.
+  const unique = [...new Map(rows.map((row) => [row.oid, row])).values()];
+  const sorted = unique.sort((a, b) => (side === 'long' ? b.triggerPx - a.triggerPx : a.triggerPx - b.triggerPx));
   let covered = 0;
   for (const row of sorted) {
     covered += row.isPositionTpsl === true && row.sz === 0 ? positionSz : row.sz;
@@ -35,10 +37,9 @@ export function fullCoverStopPx(side: LadderSide, rows: StopRow[], positionSz: n
 }
 
 /** A new full-size stop at `newStopPx` reduces risk when the rows do not already cover
- *  the whole position at that price or tighter. */
-export function stopMoveReducesRisk(side: LadderSide, rows: StopRow[], positionSz: number, newStopPx: number): boolean {
-  const cover = fullCoverStopPx(side, rows, positionSz);
-  return cover == null || tighter(side, newStopPx, cover);
+ *  the whole position at that price or tighter. `coverPx` is `fullCoverStopPx` of the rows. */
+export function stopMoveReducesRisk(side: LadderSide, coverPx: number | null, newStopPx: number): boolean {
+  return coverPx == null || tighter(side, newStopPx, coverPx);
 }
 
 /** The rows that a new full-size stop at `newStopPx` makes redundant: every row that is

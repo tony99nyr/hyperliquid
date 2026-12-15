@@ -370,6 +370,8 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       if (isSwingTrail && held && held.side !== 'flat' && held.sz > 0) {
         if (held.side !== rung.side) return skip('swing-trail: the position is not on the side of this rung (no claim spent)');
         const swing = await readSwingTrailStop({ ladder, rung, coin, positionSz: held.sz, markPx, now });
+        // The campaign of this ladder ended and another lane holds the coin: the rung ends.
+        if (swing.stopPx == null && swing.ended) await setRungStatus(rung.id, 'skipped');
         if (swing.skip != null) return skip(`${swing.skip} (no claim spent)`);
         swingStopPx = swing.stopPx;
       }
