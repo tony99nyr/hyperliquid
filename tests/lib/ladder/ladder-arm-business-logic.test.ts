@@ -378,6 +378,18 @@ describe('stop_move rungs — arm-time rules', () => {
     expect(arm({ triggerMeta: { moveTo: 'trail', trailDistancePx: 1.5 } }).warnings).toEqual([]); // valid trail
   });
 
+  it("accepts a 'swing4h' structural trail only beside an open rung of the same coin and side", () => {
+    expect(arm({ triggerMeta: { moveTo: 'swing4h' } }).warnings.join(' ')).toMatch(/swing4h.*needs an open rung/);
+    const open = { seq: 1, coin: 'HYPE', side: 'long' as const, action: 'open' as const, triggerKind: 'price_above' as const, triggerPx: 66, triggerMeta: null, entryPx: 66, sizeCoins: 1, leverage: 2, stopPx: 64 };
+    const both = (side: 'long' | 'short') => validateLadderForArm({
+      title: 'trail', expiresAtMs: NOW + 86_400_000, now: NOW,
+      rungs: [open, smRung({ side, triggerMeta: { moveTo: 'swing4h' } })], caps: { maxTotalNotionalUsd: 200, maxTotalLossUsd: 25 },
+      coinMaxLeverage: () => 10,
+    }).warnings.join(' ');
+    expect(both('long')).not.toMatch(/swing4h/);
+    expect(both('short')).toMatch(/swing4h.*needs an open rung/);
+  });
+
   it('REJECTS non-price triggers on stop_move', () => {
     const w = arm({ triggerKind: 'indicator', triggerMeta: { op: 'above', indicatorName: 'momentum-stall-long', indicatorValue: 2, moveTo: 'breakeven' } }).warnings.join(' ');
     expect(w).toMatch(/price trigger/);

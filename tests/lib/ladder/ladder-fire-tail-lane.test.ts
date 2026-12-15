@@ -302,6 +302,31 @@ describe('performLadderRungFire: tail lane add', () => {
     expect(res.fired).toBe(true);
   });
 
+  it('serialises the adds of a campaign: a held add claim of this candle or a neighbour candle leaves the add pending', async () => {
+    // The claim row of this candle already exists (another add inserted it first).
+    insertClaim.mockResolvedValue({ data: [], error: null });
+    expect((await fire()).skipped).toMatch(/^tail-add-serialised/);
+    // Own claim inserted, but another add of the campaign holds a neighbour candle.
+    insertClaim.mockResolvedValue({ data: [{ id: 'c1' }], error: null });
+    prevClaim.mockResolvedValue({ data: [{ rung_id: 'other-add' }], error: null });
+    expect((await fire()).skipped).toMatch(/^tail-add-serialised/);
+    // A neighbour claim of this same rung (an earlier tick of it) does not block.
+    prevClaim.mockResolvedValue({ data: [{ rung_id: 'r1' }], error: null });
+    expect(claimRungFire).not.toHaveBeenCalled();
+    expect((await fire()).fired).toBe(true);
+    expect(setRungStatus).not.toHaveBeenCalledWith('r1', 'skipped');
+  });
+
+  it('an add claim that cannot be written or read leaves the add pending', async () => {
+    insertClaim.mockResolvedValue({ data: null, error: { message: 'db down' } });
+    expect((await fire()).skipped).toMatch(/^cannot-verify-tail-add: tail add claim failed: db down/);
+    insertClaim.mockResolvedValue({ data: [{ id: 'c1' }], error: null });
+    prevClaim.mockResolvedValue({ data: null, error: { message: 'read down' } });
+    expect((await fire()).skipped).toMatch(/^cannot-verify-tail-add: tail add claim read failed: read down/);
+    expect(claimRungFire).not.toHaveBeenCalled();
+    expect(executeIntent).not.toHaveBeenCalled();
+  });
+
   it('refuses an add while the original stop still rests, whatever the equity', async () => {
     findAllStops.mockResolvedValue(stopAt(48_500));
     expect((await fire()).skipped).toMatch(/tail-add-stop-not-moved/);

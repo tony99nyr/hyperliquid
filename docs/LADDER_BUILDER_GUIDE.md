@@ -139,7 +139,12 @@ Run: `pnpm tsx --tsconfig tsconfig.scripts.json scripts/_yourscript.ts` (then de
   `{ action:'reduce', triggerKind:'indicator', reduceFrac:0.5, triggerMeta:{ op:'above', indicatorName:'momentum-stall-long', indicatorValue:2, floorPx:67 } }`
   NOTE: our exit-policy backtest says dynamic exits ≈ wash vs fixed banks — offer as an
   option, not a default.
-- **`moveTo`** — stop_move destination (see §3).
+- **`moveTo`** — stop_move destination (see §3). `'swing4h'` is the structural trail: the
+  stop follows each confirmed 4h swing (two bars on each side) after the fill of this
+  ladder's own open, by the frozen rule `swing4h-v1`. It needs an open rung of the same
+  coin and side in the ladder, it is live only, and its rung stays pending. Set its price
+  trigger at the level of the open's stop so that it is met while the position lives. No
+  `trailDistancePx`. A draft re-anchor scales that trigger with the other levels.
 - **`minVolume`** — `volume` trigger kind: completed-candle volume ≥ threshold.
 - **Activation window (ladder-level `activeFromMs`)** — an ARMED ladder's triggers
   evaluate only inside `[active_from, expires_at]`. Purely restrictive. USE FOR EVENT

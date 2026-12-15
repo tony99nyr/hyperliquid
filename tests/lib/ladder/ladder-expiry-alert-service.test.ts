@@ -149,6 +149,14 @@ describe('runExpiryAlerts residual', () => {
     expect(sendDiscord).not.toHaveBeenCalled();
   });
 
+  it('does not read a tail add claim marker as a fire of the rung', async () => {
+    fireRows = [{ rung_id: 'r1', dedupe_key: 'tail-add:L1:1888888' }];
+    listLaddersWithRungs.mockImplementation(async (status: string) => status === 'expired' ? [neverFired(settledAt())] : []);
+    const summary = await runExpiryAlerts();
+    expect(summary.alerted).toEqual([]);
+    expect(sendDiscord).not.toHaveBeenCalled();
+  });
+
   it('stamps nothing quietly when the fire ledger is unreadable', async () => {
     fireError = { message: 'timeout' };
     listLaddersWithRungs.mockImplementation(async (status: string) => status === 'expired' ? [neverFired(settledAt())] : []);

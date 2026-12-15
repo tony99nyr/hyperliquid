@@ -3,7 +3,9 @@ import type { Position } from '@/types/position';
 import type { LadderFireResult } from './ladder-fire-service';
 import type { LadderRung, LadderWithRungs } from './ladder-types';
 import { markFireOutcome, setRungStatus, markLadderDone } from './ladder-service';
-import { placeStopOnHl, findOpenStop, cancelStopOnHl } from '@/lib/trading/stop-order-service';
+import { placeStopOnHl, cancelStopOnHl } from '@/lib/trading/stop-order-service';
+import { fullCoverStopPx, redundantStopOids, stopMoveReducesRisk, type StopRow } from './ladder-stop-cover-business-logic';
+import { closingStopRows } from './ladder-swing-trail-service';
 import { setAdvisoryStop } from '@/lib/scout/scout-watch-service';
 import { writeAnalysisLog } from '@/lib/cockpit/analysis-log-service';
 import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
@@ -22,8 +24,16 @@ const skip = (reason: string): LadderFireResult => ({ fired: false, skipped: rea
  * position is never unstopped mid-move (both stops are reduce-only; a brief overlap is
  * harmless, an unstopped gap is not). Paper ladders simulate by updating the advisory
  * stop column. Never places an entry/exit order.
+ *
+ * "Tighter" is judged against the price at which the resting rows cover the WHOLE
+ * position (an add rests its own stop, so several rows can rest). After the new full-size
+ * stop rests, every row that is not tighter than it is cancelled, so one move leaves one
+ * governing stop and no row of an earlier add stays behind.
+ *
+ * `swingStopPx` is the destination of a `moveTo: 'swing4h'` rung, read by the fire path
+ * before the claim. The two repeating modes ('trail', 'swing4h') keep the rung pending.
  */
-export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, sessionId: string, coin: string, fireId: string, forcePaper: boolean, markPx: number, deps: StopMoveDeps): Promise<LadderFireResult> {
+export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, sessionId: string, coin: string, fireId: string, forcePaper: boolean, markPx: number, deps: StopMoveDeps, swingStopPx: number | null = null): Promise<LadderFireResult> {
   let pos: Position | null;
   try {
     pos = await deps.loadEffectivePosition(sessionId, coin, forcePaper);
@@ -38,9 +48,13 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
     return skip('flat');
   }
   const mv = rung.triggerMeta?.moveTo;
-  const isTrail = mv === 'trail';
+  const isSwing = mv === 'swing4h';
+  // A repeating rung stays pending: it fires again as the price or the structure moves.
+  const isTrail = mv === 'trail' || isSwing;
   const trailD = rung.triggerMeta?.trailDistancePx;
-  const newStop = isTrail
+  const newStop = isSwing
+    ? (swingStopPx ?? NaN)
+    : mv === 'trail'
     ? (typeof trailD === 'number' && trailD > 0 ? (pos.side === 'long' ? markPx - trailD : markPx + trailD) : NaN)
     : mv === 'breakeven' ? pos.avgEntryPx : typeof mv === 'number' ? mv : NaN;
   if (!(Number.isFinite(newStop) && newStop > 0)) {
@@ -55,7 +69,7 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
   const rightSideOfMark = pos.side === 'long' ? newStop < markPx : newStop > markPx;
   if (!rightSideOfMark) {
     await markFireOutcome(fireId, 'failed', `stop ${newStop} not protective vs mark ${markPx}`);
-    await setRungStatus(rung.id, 'skipped');
+    if (!isTrail) await setRungStatus(rung.id, 'skipped');
     return skip('stop-would-trigger');
   }
 
@@ -76,25 +90,23 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
     return { fired: true, skipped: null };
   }
 
-  // RISK-REDUCING vs the current resting stop (if any): long may only RAISE, short only LOWER.
-  let oldStop: Awaited<ReturnType<typeof findOpenStop>> = null;
+  // RISK-REDUCING vs the resting stops (if any): long may only RAISE, short only LOWER.
+  // The comparison is with the price at which the rows cover the whole position.
+  let rows: StopRow[];
   try {
-    oldStop = await findOpenStop(coin);
+    rows = await closingStopRows(coin, pos.side);
   } catch (e) {
     await markFireOutcome(fireId, 'failed', `cannot-read-resting-stop: ${e instanceof Error ? e.message : String(e)}`);
-    await setRungStatus(rung.id, 'skipped');
+    if (!isTrail) await setRungStatus(rung.id, 'skipped');
     return skip('cannot-read-resting-stop');
   }
-  const oldPx = oldStop?.triggerPx != null ? Number(oldStop.triggerPx) : null;
-  if (oldPx != null && Number.isFinite(oldPx)) {
-    const tighter = pos.side === 'long' ? newStop > oldPx + 1e-9 : newStop < oldPx - 1e-9;
-    if (!tighter) {
-      await markFireOutcome(fireId, 'failed', isTrail ? `trail-noop (stop ${oldPx} already tighter than ${newStop} — benign, waiting)` : `not-risk-reducing (old ${oldPx} → new ${newStop}, ${pos.side})`);
-      // A TRAIL that isn't tighter this candle simply waits for the next one (the rung
-      // stays pending); a fixed-destination move that isn't tighter is done for good.
-      if (!isTrail) await setRungStatus(rung.id, 'skipped');
-      return skip('not-risk-reducing');
-    }
+  const oldPx = fullCoverStopPx(pos.side, rows, pos.sz);
+  if (!stopMoveReducesRisk(pos.side, rows, pos.sz, newStop)) {
+    await markFireOutcome(fireId, 'failed', isTrail ? `trail-noop (stop ${oldPx} already tighter than ${newStop} — benign, waiting)` : `not-risk-reducing (old ${oldPx} → new ${newStop}, ${pos.side})`);
+    // A TRAIL that isn't tighter this candle simply waits for the next one (the rung
+    // stays pending); a fixed-destination move that isn't tighter is done for good.
+    if (!isTrail) await setRungStatus(rung.id, 'skipped');
+    return skip('not-risk-reducing');
   }
   // Place the NEW stop first (full current size), THEN cancel the old — never unstopped.
   let newStopOid: number | null = null;
@@ -104,20 +116,26 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
     newStopOid = placed.oid;
   } catch (e) {
     await markFireOutcome(fireId, 'failed', `stop-place-failed: ${e instanceof Error ? e.message : String(e)}`);
-    await setRungStatus(rung.id, 'failed');
-    await deps.alert(sessionId, `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: stop_move FAILED to place the new ${coin} stop @ ${newStop} — the OLD stop still rests (position protected; ratchet lost).`);
+    // A fixed move is one-shot and ends here. A repeating rung stays pending: its next
+    // candle claim tries again, so one exchange error does not end the trail.
+    if (!isTrail) await setRungStatus(rung.id, 'failed');
+    await deps.alert(sessionId, `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: stop_move FAILED to place the new ${coin} stop @ ${newStop} — the OLD stop still rests (position protected; ${isTrail ? 'the trail tries again on the next candle' : 'ratchet lost'}).`);
     return skip('stop-place-failed');
   }
-  if (oldStop?.oid != null) {
+  // Cancel every row that the new full-size stop makes redundant (the old stop, and the
+  // own stops of earlier adds). A failed cancel leaves two reduce-only stops resting: the
+  // tighter one governs. Not a fault; page the operator to clean up the stale order.
+  const cancelledOids: number[] = [];
+  for (const oid of redundantStopOids(pos.side, rows, newStop)) {
+    if (oid === newStopOid) continue;
     try {
-      await cancelStopOnHl(coin, oldStop.oid);
+      await cancelStopOnHl(coin, oid);
+      cancelledOids.push(oid);
     } catch {
-      // Both stops rest (both reduce-only — the tighter one governs economically).
-      // Not a fault; page the operator to clean up the stale order.
-      await deps.alert(sessionId, `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: new ${coin} stop @ ${newStop} placed but the OLD stop (oid ${oldStop.oid}) failed to cancel — cancel it manually; the tighter stop governs.`);
+      await deps.alert(sessionId, `Ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: new ${coin} stop @ ${newStop} placed but an OLD stop (oid ${oid}) failed to cancel — cancel it manually; the tighter stop governs.`);
     }
   }
-  await markFireOutcome(fireId, 'filled', JSON.stringify({ stopOid: newStopOid, stopPx: newStop, oldStopOid: oldStop?.oid ?? null })).catch(() => {});
+  await markFireOutcome(fireId, 'filled', JSON.stringify({ stopOid: newStopOid, stopPx: newStop, oldStopOid: cancelledOids[0] ?? null, cancelledStopOids: cancelledOids })).catch(() => {});
   if (!isTrail) {
     await setRungStatus(rung.id, 'fired').catch(() => {});
     const TERMINAL_RUNG = new Set(['fired', 'skipped', 'failed', 'cancelled']);
@@ -127,7 +145,7 @@ export async function fireStopMove(ladder: LadderWithRungs, rung: LadderRung, se
   } // trail rungs stay PENDING — they re-fire per candle until expiry or a flat position
   await writeAnalysisLog({ sessionId, source: 'ladder-fire', severity: 'info', message: `STOP-MOVE ladder ${ladder.id.slice(0, 8)} rung ${rung.seq}: ${coin} ${pos.side} resting stop → ${newStop}${oldPx != null ? ` (from ${oldPx})` : ''}.` }).catch(() => {});
   await sendDiscord(
-    `🔒 **STOP RATCHET** ${ladder.title.slice(0, 60)} — ${coin} ${pos.side} stop moved to $${newStop}${oldPx != null ? ` (from $${oldPx})` : ''}${mv === 'breakeven' ? ' (breakeven)' : ''}. Worst case now locked.`,
+    `🔒 **STOP RATCHET** ${ladder.title.slice(0, 60)} — ${coin} ${pos.side} stop moved to $${newStop}${oldPx != null ? ` (from $${oldPx})` : ''}${mv === 'breakeven' ? ' (breakeven)' : isSwing ? ' (4h swing)' : ''}. Worst case now locked.`,
     'HL Ladder Watch',
   ).catch(() => {});
   return { fired: true, skipped: null };

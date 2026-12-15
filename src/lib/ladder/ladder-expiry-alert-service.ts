@@ -17,7 +17,7 @@ import { sendDiscord } from '@/lib/infrastructure/notify/discord-notify';
 import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
 import { fetchClearinghouseState } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { findAllStops } from '@/lib/trading/stop-order-service';
-import { isTailOpenClaimKey } from './tail-lane-business-logic';
+import { isTailClaimKey } from './tail-lane-business-logic';
 
 /** How long an expired ladder settles before a quiet residual check stamps it. */
 const RESIDUAL_SETTLE_MS = 10 * 60_000;
@@ -41,7 +41,7 @@ async function entryRungsWithFire(db: ReturnType<typeof getServiceRoleClient>, l
   if (error || !data) return null;
   // A tail lane claim row (`tail-open:<bucket>`) is a marker, not a fire of the rung.
   const rows = data as Array<{ rung_id: string; dedupe_key?: string | null }>;
-  return new Set(rows.filter((row) => !isTailOpenClaimKey(row.dedupe_key)).map((row) => String(row.rung_id)));
+  return new Set(rows.filter((row) => !isTailClaimKey(row.dedupe_key)).map((row) => String(row.rung_id)));
 }
 
 export async function runExpiryAlerts(now = Date.now()): Promise<ExpiryAlertSummary> {

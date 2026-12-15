@@ -57,11 +57,14 @@ export interface ShadowResult {
 const OPEN = (note: string | null = null): ShadowResult =>
   ({ status: 'open', outcome: null, entryAtMs: null, exitAtMs: null, exitPx: null, r: null, mfeR: null, hit2r: null, note });
 
-interface Bar4h { t: number; h: number; l: number; c: number }
+/** One completed 4h bar. `t` is the open time in epoch ms. */
+export interface Bar4h { t: number; h: number; l: number; c: number }
 
 /** The trailing stop from confirmed 4h swings. It only tightens, and it never moves to
- *  the wrong side of the last 4h close (such a stop would be an instant exit). */
-function trailedStop(side: LadderSide, stop: number, bars: Bar4h[]): number {
+ *  the wrong side of the last 4h close (such a stop would be an instant exit). The live
+ *  ladder trail (`moveTo: 'swing4h'`) calls this same function, so the live exit and the
+ *  shadow exit are one rule. */
+export function trailedStop(side: LadderSide, stop: number, bars: Bar4h[]): number {
   const last = bars.at(-1);
   if (!last) return stop;
   let next = stop;

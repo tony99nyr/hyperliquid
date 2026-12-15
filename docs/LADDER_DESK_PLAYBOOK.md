@@ -493,9 +493,19 @@ the panel are not in code: the operator and the desk keep them.
   A banked profit does not count and does not offset a loss. Funding paid is not counted.
   When the fills do not read in full, the add waits. Open profit must also cover the add
   in the house model (a stop fill 10% of price beyond the stop), or the add waits.
-- Known gap (task p42): two ticks that overlap can each pass a different add of one
-  campaign before either fill shows, so both adds fire against one cap. Keep the triggers
-  of the two adds apart, so that one 15-minute candle cannot meet both.
+- At most one add of a campaign fires per 15-minute candle (2026-12-15, closes task p42).
+  The add claims the candle before its order. A second add that meets its trigger in the
+  same candle or the next one waits (`tail-add-serialised`), then fires on a later candle
+  when the gate has read the fill of the first add. Before this claim, two overlapping
+  ticks could fire both adds against one cap.
+- The 4h structure trail runs in code (2026-12-15). Give the ladder one `stop_move` rung
+  with `moveTo: 'swing4h'` and a price trigger at the level of the open's stop (met while
+  the position lives). On each 15-minute tick the engine reads the completed 4h bars since
+  the open filled and moves the stop to each confirmed swing. The rule is the shadow rule
+  `swing4h-v1`, from the same function. It only tightens. A read that fails moves nothing.
+  Terms: [PREREGISTRATION_tail-live-trail.md](scout/PREREGISTRATION_tail-live-trail.md).
+- A stop move places one stop for the whole position and cancels each older stop row that
+  is not tighter (the base stop and the own stop of each add). One move leaves one stop.
 - Other tail ladders may stay armed (a long and a short plan). The first open starts the
   campaign, and no second tail open fires while a BTC, ETH or SOL position is live. Only
   one tail open fires in a 15-minute candle.

@@ -135,11 +135,13 @@ export interface RungTriggerMeta {
    *  the previous candle's read — filters one-candle head-fakes; default 1). */
   momentumSustain?: number;
   /** stop_move rungs: where the resting stop ratchets to when the trigger fires —
-   *  a price, 'breakeven' (live avg entry at fire), or 'trail' (stop follows the
+   *  a price, 'breakeven' (live avg entry at fire), 'swing4h' (the stop follows each
+   *  confirmed 4h swing after the entry, the frozen rule `swing4h-v1`; only ever
+   *  tightens; the rung stays pending), or 'trail' (stop follows the
    *  mark by trailDistancePx each completed candle; only ever tightens; the rung
    *  stays PENDING and re-fires per candle until expiry/flat). The move must be
    *  RISK-REDUCING (tighter than the current stop, right side of the mark). */
-  moveTo?: number | 'breakeven' | 'trail';
+  moveTo?: number | 'breakeven' | 'trail' | 'swing4h';
   /** trail: the fixed distance (px) the stop follows behind the mark. */
   trailDistancePx?: number;
   /** indicator (optional): a price FLOOR the completed close must also clear before the

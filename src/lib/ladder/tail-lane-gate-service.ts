@@ -16,7 +16,7 @@ import { outcomeFires } from './ladder-outcome-service';
 import { rungWorstCaseLoss } from './ladder-risk-business-logic';
 import { entryGateClosed, WATCH_CANDLE_MS, type LadderRung, type LadderSide, type LadderWithRungs } from './ladder-types';
 import {
-  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailEntrySkip, tailLaneOf, tailOpenClaimKey, tailRealisedLossUsd,
+  TAIL_LANE, campaignOpenStopOf, campaignStartEquityOf, tailAddClaimKey, tailEntrySkip, tailLaneOf, tailOpenClaimKey, tailRealisedLossUsd,
   type TailEntry, type TailLane, type TailPosition,
 } from './tail-lane-business-logic';
 
@@ -164,4 +164,31 @@ export async function claimTailOpen(ladderId: string, rungId: string, now: numbe
     .in('dedupe_key', [tailOpenClaimKey(bucket - 1), tailOpenClaimKey(bucket + 1)]);
   if (readError || !near) throw new Error(`tail lane claim read failed: ${readError?.message ?? 'no rows'}`);
   return !near.some((row) => row.ladder_id !== ladderId);
+}
+
+/**
+ * The add claim: at most ONE add of a campaign per completed-candle bucket (task p42). The
+ * gate reads the position and the fills, so two overlapping ticks could each pass a
+ * different add before either fill shows. The claim uses the same insert-then-read order
+ * as `claimTailOpen`: the claimer inserts its own bucket, then reads both neighbour
+ * buckets and backs off when ANOTHER rung of the campaign holds one. Of two racing
+ * claimers at least one sees the other. The refused add stays pending, so it fires on a
+ * later candle when the gate has read the fill of the first add.
+ *
+ * The row is a marker, not an order: status `failed`. Returns false when another add
+ * holds a claim. THROWS on a failed read or write.
+ */
+export async function claimTailAdd(ladderId: string, rungId: string, now: number): Promise<boolean> {
+  const db = getServiceRoleClient();
+  const bucket = Math.floor(now / WATCH_CANDLE_MS);
+  const { data, error } = await db.from('ladder_fires')
+    .upsert({ ladder_id: ladderId, rung_id: rungId, dedupe_key: tailAddClaimKey(ladderId, bucket), status: 'failed', detail: 'tail lane add claim (a marker, not an order)' },
+      { onConflict: 'dedupe_key', ignoreDuplicates: true })
+    .select('id');
+  if (error) throw new Error(`tail add claim failed: ${error.message}`);
+  if ((data ?? []).length === 0) return false;
+  const { data: near, error: readError } = await db.from('ladder_fires').select('rung_id')
+    .in('dedupe_key', [tailAddClaimKey(ladderId, bucket - 1), tailAddClaimKey(ladderId, bucket + 1)]);
+  if (readError || !near) throw new Error(`tail add claim read failed: ${readError?.message ?? 'no rows'}`);
+  return !near.some((row) => row.rung_id !== rungId);
 }

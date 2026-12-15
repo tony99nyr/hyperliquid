@@ -72,7 +72,8 @@ import { fireStopMove, alertStopMoveBlocked } from './ladder-stop-move-service';
 import { fetchTrendStance } from './trend-stance-service';
 import { isTrendEntryOverrun, isTrendEntryRung, trendEntryPauseReason } from './trend-entry-gate-business-logic';
 import { tailBreakerSkip, tailLaneOf } from './tail-lane-business-logic';
-import { claimTailOpen, tailEntryLimitPx, tailLaneEntrySkip, tailPauseReviewed } from './tail-lane-gate-service';
+import { claimTailAdd, claimTailOpen, tailEntryLimitPx, tailLaneEntrySkip, tailPauseReviewed } from './tail-lane-gate-service';
+import { readSwingTrailStop } from './ladder-swing-trail-service';
 
 export interface LadderFireResult {
   fired: boolean;
@@ -357,9 +358,21 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
   // A failed read (an HL error, or an incomplete order row) skips with no claim spent, so
   // the next tick retries. fireStopMove reads both again after the claim and acts on that
   // fresh read; only a failure in the moment after this good read still ends the rung.
+  // 5f) A structural trail (`moveTo: 'swing4h'`) also reads its destination here: it
+  // claims only when the frozen rule asks for a tighter stop, so a quiet candle spends no
+  // claim and writes no fire row. A flat position goes on to the claim, where the rung ends.
+  const isSwingTrail = rung.action === 'stop_move' && rung.triggerMeta?.moveTo === 'swing4h';
+  if (isSwingTrail && forcePaper) return skip('swing-trail-live-only (no claim spent)');
+  let swingStopPx: number | null = null;
   if (rung.action === 'stop_move' && !forcePaper) {
     try {
-      await Promise.all([loadEffectivePosition('', coin, false), findOpenStop(coin)]);
+      const [held] = await Promise.all([loadEffectivePosition('', coin, false), findOpenStop(coin)]);
+      if (isSwingTrail && held && held.side !== 'flat' && held.sz > 0) {
+        if (held.side !== rung.side) return skip('swing-trail: the position is not on the side of this rung (no claim spent)');
+        const swing = await readSwingTrailStop({ ladder, rung, coin, positionSz: held.sz, markPx, now });
+        if (swing.skip != null) return skip(`${swing.skip} (no claim spent)`);
+        swingStopPx = swing.stopPx;
+      }
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       void alertStopMoveBlocked(ladder, rung, why, now); // fail-soft; a slow webhook must not delay the next fire
@@ -376,11 +389,22 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       return skip(`cannot-verify-tail-campaign: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // 5e2) TAIL ADD CLAIM: at most one add of a campaign per candle bucket. Two overlapping
+  // ticks could each pass a different add before either fill shows, and both adds would
+  // fire against one campaign cap. The refused add stays pending and reads the fill of
+  // the other add on a later tick.
+  if (tailFire && rung.action === 'add') {
+    try {
+      if (!(await claimTailAdd(ladder.id, rung.id, now))) return skip('tail-add-serialised (another add of this campaign holds the claim of this candle)');
+    } catch (e) {
+      return skip(`cannot-verify-tail-add: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   // 6) ATOMIC claim — the double-fire guard. Only the inserter proceeds. TRAIL
-  // stop_move rungs claim PER COMPLETED CANDLE (they re-fire as price advances);
-  // everything else stays strictly one-shot.
-  const isTrail = rung.action === 'stop_move' && rung.triggerMeta?.moveTo === 'trail';
+  // stop_move rungs ('trail' and 'swing4h') claim PER COMPLETED CANDLE (they re-fire as
+  // price or structure advances); everything else stays strictly one-shot.
+  const isTrail = rung.action === 'stop_move' && (rung.triggerMeta?.moveTo === 'trail' || isSwingTrail);
   const suffix = isTrail ? String(Math.floor(now / WATCH_CANDLE_MS)) : undefined;
   const claim = rung.action === 'open' && ladder.ocoGroupId
     ? await claimRungFire(ladder.id, rung.id, suffix, ladder.ocoGroupId)
@@ -394,7 +418,7 @@ export async function performLadderRungFire(args: { ladderId: string; rungId: st
       return await fireReduce(ladder, rung, session.id, coin, fireId, forcePaper);
     }
     if (rung.action === 'stop_move') {
-      return await fireStopMove(ladder, rung, session.id, coin, fireId, forcePaper, markPx, { loadEffectivePosition, alert });
+      return await fireStopMove(ladder, rung, session.id, coin, fireId, forcePaper, markPx, { loadEffectivePosition, alert }, swingStopPx);
     }
     // Defense-in-depth (arm validation is the first gate): a SIGNAL-driven trigger must
     // be structurally incapable of opening/adding — refuse here too, so a direct DB

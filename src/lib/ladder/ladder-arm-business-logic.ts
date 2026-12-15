@@ -205,8 +205,13 @@ export function validateLadderForArm(input: ValidateLadderInput): ValidateLadder
         } else if (r.triggerPx != null && r.triggerPx > 0 && d >= r.triggerPx) {
           warnings.push(`rung ${r.seq}: trailDistancePx ${d} is not smaller than the trigger price — nonsense geometry.`);
         }
+      } else if (mv === 'swing4h') {
+        // The structural trail follows the fill of this ladder's own open, so it needs one.
+        if (!input.rungs.some((o) => o.action === 'open' && o.coin.toUpperCase() === r.coin.toUpperCase() && o.side === r.side)) {
+          warnings.push(`rung ${r.seq}: moveTo 'swing4h' needs an open rung of ${r.coin} ${r.side} in this ladder (the trail starts at its fill).`);
+        }
       } else if (mv !== 'breakeven' && !(typeof mv === 'number' && Number.isFinite(mv) && mv > 0)) {
-        warnings.push(`rung ${r.seq}: stop_move needs triggerMeta.moveTo (a positive price, 'breakeven', or 'trail').`);
+        warnings.push(`rung ${r.seq}: stop_move needs triggerMeta.moveTo (a positive price, 'breakeven', 'trail', or 'swing4h').`);
       } else if (typeof mv === 'number' && r.triggerPx != null && r.triggerPx > 0) {
         // The destination must be on the PROTECTIVE side of the trigger that fires it:
         // long ratchets to below the trigger, short to above (else it would either

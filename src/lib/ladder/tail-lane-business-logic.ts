@@ -287,4 +287,7 @@ export const campaignOpenStopOf = (detail: string | null): number | null => deta
 /** The `ladder_fires.dedupe_key` of the lane claim of one candle bucket (guard 5e). The row
  *  is a marker, not a fire: a reader that counts fire rows must leave it out. */
 export const tailOpenClaimKey = (bucket: number): string => `tail-open:${bucket}`;
-export const isTailOpenClaimKey = (key: string | null | undefined): boolean => typeof key === 'string' && key.startsWith('tail-open:');
+/** The claim of one campaign's adds in one candle bucket (guard 5e2). Also a marker. */
+export const tailAddClaimKey = (ladderId: string, bucket: number): string => `tail-add:${ladderId}:${bucket}`;
+/** True for a lane claim marker of either kind (an open claim or an add claim). */
+export const isTailClaimKey = (key: string | null | undefined): boolean => typeof key === 'string' && (key.startsWith('tail-open:') || key.startsWith('tail-add:'));
