@@ -57,7 +57,7 @@ export function htfAutoArmProblems(input: HtfAutoArmInput): string[] {
   }
   if (ladder.ocoGroupId || ladder.leaderAddress || ladder.anchorPx != null) problems.push('The ladder has a field that the plan does not set.');
   if (input.sameTitleCount == null) problems.push('The count of ladders with this title did not read.');
-  else if (input.sameTitleCount !== 1) problems.push(`${input.sameTitleCount} ladders have this title: another run drafted the same signal.`);
+  else if (input.sameTitleCount !== 1) problems.push(`${input.sameTitleCount} ladders have this title: another run drafted the same signal. Arm one at most and archive the other.`);
 
   const rungs = [...ladder.rungs].sort((a, b) => a.seq - b.seq);
   const rungsMatch = rungs.length === plan.rungs.length && plan.rungs.every((want, index) => {

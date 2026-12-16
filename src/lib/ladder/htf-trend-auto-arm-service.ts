@@ -86,6 +86,6 @@ export async function autoArmHtfDraft(ladderId: string, plan: CreateLadderInput,
     const after = await getLadderWithRungs(ladderId).catch(() => null);
     const text = `The auto-arm failed (${e instanceof Error ? e.message : String(e)}).`;
     if (after?.status === 'armed') return { armed: true, problems: [`${text} The ladder IS armed; its order ids can be incomplete.`] };
-    return { armed: false, problems: [`${text} Read the ladder's status.`] };
+    return { armed: false, problems: [`${text} Its status is UNKNOWN: it can be armed. Read the ladder's status.`] };
   }
 }

@@ -264,7 +264,7 @@ export async function runHtfTrendAlertCycle(now: number = Date.now(), opts: { dr
       const armHead = arm?.armed
         ? `✅ AUTO-ARMED (ADR-0011): this ladder is ARMED now, no tap needed. It enters on the next 15m close beyond the level. Disarm it in the cockpit to stop it. ${arm.problems.join(' ')}\n`
         : '';
-      const armNote = arm && !arm.armed ? `\n⚠️ NOT auto-armed: ${arm.problems.join(' ')} Arm it by hand before the deadline if you want it.` : '';
+      const armNote = arm && !arm.armed ? `\n⚠️ NOT auto-armed: ${arm.problems.join(' ')} Check it in the cockpit. Arm it by hand before the deadline only if it is still a draft and not a duplicate.` : '';
       if (isDiscordConfigured()) {
         // The ping is the product of this lane: a draft the operator never hears about
         // expires unarmed. A failed send is reported in the cron response.

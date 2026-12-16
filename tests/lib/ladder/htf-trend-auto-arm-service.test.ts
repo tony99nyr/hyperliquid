@@ -81,7 +81,7 @@ describe('autoArmHtfDraft', () => {
     mocks.armLadder.mockRejectedValue(new Error('db down'));
     const out = await autoArmHtfDraft('ladder-1', plan, NOW);
     expect(out.armed).toBe(false);
-    expect(out.problems[0]).toMatch(/The auto-arm failed \(db down\)\. Read the ladder's status\./);
+    expect(out.problems[0]).toMatch(/The auto-arm failed \(db down\)\. Its status is UNKNOWN/);
     // The status write can succeed before the throw: then the ladder is reported as armed.
     mocks.getLadderWithRungs.mockResolvedValueOnce(ladder).mockResolvedValue({ ...ladder, status: 'armed' });
     const armed = await autoArmHtfDraft('ladder-1', plan, NOW);

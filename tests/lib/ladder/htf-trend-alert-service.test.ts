@@ -144,7 +144,7 @@ describe('runHtfTrendAlertCycle', () => {
     expect(out.drafted).toHaveLength(1);
     expect(out.autoArmed).toEqual([]);
     expect(out.errors.join(' ')).toMatch(/NOT auto-armed: The funding did not read\./);
-    expect(String(mocks.sendDiscord.mock.calls[0][0])).toMatch(/NOT auto-armed: The funding did not read\. Arm it by hand/);
+    expect(String(mocks.sendDiscord.mock.calls[0][0])).toMatch(/NOT auto-armed: The funding did not read\. Check it in the cockpit\. Arm it by hand before the deadline only if/);
   });
 
   it('does not auto-arm when the event calendar is exhausted', async () => {

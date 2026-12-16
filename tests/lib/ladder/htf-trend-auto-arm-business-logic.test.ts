@@ -62,7 +62,7 @@ describe('htfAutoArmProblems', () => {
   });
 
   it('refuses when another run drafted the same signal, or the count did not read', () => {
-    expect(htfAutoArmProblems(input({ sameTitleCount: 2 }))).toEqual(['2 ladders have this title: another run drafted the same signal.']);
+    expect(htfAutoArmProblems(input({ sameTitleCount: 2 }))).toEqual(['2 ladders have this title: another run drafted the same signal. Arm one at most and archive the other.']);
     expect(htfAutoArmProblems(input({ sameTitleCount: null }))).toEqual(['The count of ladders with this title did not read.']);
     expect(htfAutoArmProblems(input({ sameTitleCount: 0 }))).not.toEqual([]);
   });
