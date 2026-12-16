@@ -1,6 +1,8 @@
 # Pre-registration: `htf-trend` live expression (auto-drafted low-size ladders)
 
-Drafted 2026-11-14. **Status: DRAFTED, NOT in effect.** This registration takes effect, and its count starts at zero, on the date the operator enables `HTF_TREND_ALERT_ENABLED` in production. Record that date here when it happens: `Enabled on: ____-__-__ (UTC)`.
+Drafted 2026-11-14. **Status: IN EFFECT.** `Enabled on: 2026-12-16 (UTC)`: the operator had `HTF_TREND_ALERT_ENABLED` set in production, and the count started at zero.
+
+**Amendment of 2026-12-16, before the first signal (count still zero):** the operator approved an auto-arm ([ADR-0011](../adr/0011-htf-trend-auto-arm.md), flag `HTF_TREND_AUTO_ARM_ENABLED`). With that flag on, the drafter arms its own fresh draft when every check passes, and "the operator arms" below then means "the drafter arms, or the operator arms a draft that the auto-arm refused". The instant-fire confirmation does not apply to an auto-arm. No signal, size, stop, exit or timing rule changes. Record for each trade whether the drafter or the operator armed it.
 
 The paper lane is [PREREGISTRATION_htf-trend.md](PREREGISTRATION_htf-trend.md). It stays frozen and keeps its own count and its own graduation rule. Graduation is a conversation, never an auto-promotion. This document does not change either.
 
@@ -56,7 +58,7 @@ Any change to these rules is a NEW pre-registration and resets the count. This c
 
 The live expression is not the paper lane. The differences are:
 
-1. **Arm latency.** The operator must arm. An unarmed signal is recorded, not traded.
+1. **Arm latency.** Without the auto-arm the operator must arm. An unarmed signal is recorded, not traded. With the auto-arm the latency is the drafter's first full tick after 00:01 UTC.
 2. **Fill price.** The live fill is a 15m close beyond the channel level. The paper lane fills at the daily close.
 3. **Entry window.** The live entry gate closes 4 h after the signal close. The live rule is a 15m close inside a 4 h window. The study used a delayed entry with a 24 h fill allowance. The study fill rate is therefore a guide, not a forecast. The closest match to a 4 h window is the 1h panel at 1 to 3 h delay (fill rate 94% to 97%). The unfilled trades are a selected set, not a random one.
 4. **Real costs.** Fees and funding are real.

@@ -14,7 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronBearer } from '@/lib/infrastructure/auth/auth';
-import { getLadderCronSecret, isReversionAlertEnabled, isTrendAlertEnabled, isRunawayAlertEnabled, isHtfTrendAlertEnabled, isListingShortAlertEnabled, isEventPrepCronEnabled } from '@/lib/ladder/ladder-flags';
+import { getLadderCronSecret, isReversionAlertEnabled, isTrendAlertEnabled, isRunawayAlertEnabled, isHtfTrendAlertEnabled, isHtfTrendAutoArmEnabled, isListingShortAlertEnabled, isEventPrepCronEnabled } from '@/lib/ladder/ladder-flags';
 import { runRunawayAlertCycle } from '@/lib/ladder/runaway-alert-service';
 import { runHtfTrendAlertCycle } from '@/lib/ladder/htf-trend-alert-service';
 import { runListingShortAlertCycle } from '@/lib/ladder/listing-short-alert-service';
@@ -116,7 +116,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     //    with the flag on or off: it disarms a spent htf-trend ladder (risk-reducing only),
     //    so a ladder armed before the flag went off is still cleaned up.
     const htfTrendAlert = fullTick
-      ? await runHtfTrendAlertCycle(Date.now(), { draft: isHtfTrendAlertEnabled() }).catch((e) => ({ error: extractErrorMessage(e) }))
+      ? await runHtfTrendAlertCycle(Date.now(), { draft: isHtfTrendAlertEnabled(), autoArm: isHtfTrendAutoArmEnabled() }).catch((e) => ({ error: extractErrorMessage(e) }))
       : { skipped: 'throttled' };
     //  - listing-short alert: for each new native perp, auto-DRAFT a low-size LIVE short
     //    ladder (fixed entry time, 12% stop, scheduled cover) and ping the operator. DRAFT

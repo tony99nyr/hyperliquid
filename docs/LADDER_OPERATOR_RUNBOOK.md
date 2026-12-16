@@ -157,7 +157,7 @@ The listing-short drafter turns each new native Hyperliquid perp into one LIVE l
 
 ## htf-trend drafts
 
-The htf-trend drafter turns a new daily 20-day channel breakout (BTC, ETH, SOL, HYPE) into one LIVE low-size draft ladder. It runs on the "full ticks" of the watcher, twice per 10 minutes (minutes x0 and x1). Drafting runs only from 00:01 to 03:00 UTC. Housekeeping runs on every full tick, whether the flag is on or off. The drafter never arms or fires. The terms and bars are in [PREREGISTRATION_htf-trend-live.md](./scout/PREREGISTRATION_htf-trend-live.md). Enable or disable it with `HTF_TREND_ALERT_ENABLED` in the Vercel dashboard (operator only), then redeploy. The cron response field is `htfTrendAlert`.
+The htf-trend drafter turns a new daily 20-day channel breakout (BTC, ETH, SOL, HYPE) into one LIVE low-size draft ladder. It runs on the "full ticks" of the watcher, twice per 10 minutes (minutes x0 and x1). Drafting runs only from 00:01 to 03:00 UTC. Housekeeping runs on every full tick, whether the flag is on or off. The drafter never fires. It arms only with `HTF_TREND_AUTO_ARM_ENABLED` on ([ADR-0011](./adr/0011-htf-trend-auto-arm.md)): then it arms the draft it just created when every check passes, and the Discord ping says `AUTO-ARMED` or why not. Turn that flag off to return to operator arms. The terms and bars are in [PREREGISTRATION_htf-trend-live.md](./scout/PREREGISTRATION_htf-trend-live.md). Enable or disable it with `HTF_TREND_ALERT_ENABLED` in the Vercel dashboard (operator only), then redeploy. The cron response field is `htfTrendAlert`.
 
 **The ping.** A Discord message from `HL HTF Trend Desk` announces each draft. The message means a draft exists and nothing has fired. A failed ping appears in the cron response `errors`.
 

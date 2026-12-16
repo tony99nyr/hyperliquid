@@ -10,7 +10,9 @@
  *      close: read the completed daily bars of the universe and draft ONE low-size LIVE
  *      ladder per new breakout, then ping Discord.
  *
- * DRAFT only: the operator arms. The cycle never arms, fires or closes anything. The
+ * DRAFT only by default: the operator arms. With the auto-arm flag (ADR-0011) the cycle
+ * arms the draft it just created, through htf-trend-auto-arm-service. It never fires or
+ * closes anything. The
  * one status write on an armed ladder is a DISARM (risk-reducing, moves no money, leaves
  * the exchange stop in place). Each disarm pings Discord.
  *
@@ -28,6 +30,7 @@ import { sendDiscord, isDiscordConfigured } from '@/lib/infrastructure/notify/di
 import { validateEnv } from '@/lib/env/env';
 import { archiveLadder, createLadder, disarmLadder, listLaddersWithRungs } from './ladder-service';
 import { readHtfDaily } from './ladder-htf-exit-service';
+import { autoArmHtfDraft } from './htf-trend-auto-arm-service';
 import type { LadderRung, LadderWithRungs } from './ladder-types';
 import {
   HTF_BLACKOUT_POST_MS,
@@ -59,6 +62,8 @@ export interface HtfTrendAlertResult {
   scanned: number;
   signals: Array<{ coin: string; side: string }>;
   drafted: Array<{ coin: string; side: string; ladderId: string }>;
+  /** Ladders that this cycle armed itself (ADR-0011). */
+  autoArmed: string[];
   notDrafted: HtfDraftSelection['skipped'];
   archivedStale: string[];
   disarmedSpent: string[];
@@ -174,15 +179,16 @@ async function housekeep(
   return remaining;
 }
 
-/** Run one htf-trend cycle. Reads, DRAFT writes and housekeeping only: never arms or fires.
+/** Run one htf-trend cycle: reads, DRAFT writes and housekeeping. It never fires. It arms
+ *  only with `autoArm` (ADR-0011), and only the draft that it created in this same run.
  *  `draft: false` (the drafter flag is off) runs the housekeeping alone. */
-export async function runHtfTrendAlertCycle(now: number = Date.now(), opts: { draft: boolean } = { draft: true }): Promise<HtfTrendAlertResult> {
+export async function runHtfTrendAlertCycle(now: number = Date.now(), opts: { draft: boolean; autoArm?: boolean } = { draft: true }): Promise<HtfTrendAlertResult> {
   const window = htfDraftWindow(now);
   const drafting = opts.draft && window.open;
   const notDrafting = opts.draft ? 'outside-window' : 'drafting-off';
   const result: HtfTrendAlertResult = {
     signalDate: htfSignalDate(window.signalCloseMs),
-    scanned: 0, signals: [], drafted: [], notDrafted: [], archivedStale: [], disarmedSpent: [], errors: [],
+    scanned: 0, signals: [], drafted: [], autoArmed: [], notDrafted: [], archivedStale: [], disarmedSpent: [], errors: [],
   };
 
   // Ladders FIRST, positions SECOND: a position that opens between the two reads is then
@@ -247,13 +253,21 @@ export async function runHtfTrendAlertCycle(now: number = Date.now(), opts: { dr
 
   for (const sig of selection.draft) {
     try {
-      const ladderId = await createLadder(buildHtfTrendLadderPlan(sig));
+      const plan = buildHtfTrendLadderPlan(sig);
+      const ladderId = await createLadder(plan);
       result.drafted.push({ coin: sig.coin, side: sig.side, ladderId });
+      // A blind calendar cannot rule out a print: the operator arms that draft.
+      const arm = !opts.autoArm ? null : calendarBlind ? { armed: false, problems: ['The event calendar is exhausted.'] } : await autoArmHtfDraft(ladderId, plan, now);
+      if (arm?.armed) result.autoArmed.push(ladderId);
+      else if (arm) result.errors.push(`${sig.coin}: draft ${ladderId.slice(0, 8)} NOT auto-armed: ${arm.problems.join(' ')}`);
+      const armNote = !arm ? '' : arm.armed
+        ? '\n✅ AUTO-ARMED (ADR-0011): no tap needed. It enters on the next 15m close beyond the level. Disarm it in the cockpit to stop it.'
+        : `\n⚠️ NOT auto-armed: ${arm.problems.join(' ')} Arm it by hand before the deadline if you want it.`;
       if (isDiscordConfigured()) {
         // The ping is the product of this lane: a draft the operator never hears about
         // expires unarmed. A failed send is reported in the cron response.
         const message = htfTrendAlertMessage(sig, ladderId, validateEnv().COCKPIT_BASE_URL);
-        const sent = await sendDiscord(calendarBlind ? `${message}\n${HTF_CALENDAR_WARNING}` : message, DISCORD_NAME).catch(() => false);
+        const sent = await sendDiscord(`${calendarBlind ? `${message}\n${HTF_CALENDAR_WARNING}` : message}${armNote}`, DISCORD_NAME).catch(() => false);
         if (!sent) {
           result.errors.push(`${sig.coin}: drafted ${ladderId.slice(0, 8)} but the Discord ping FAILED`);
           console.warn(`[htf-trend] ${sig.coin} draft ${ladderId.slice(0, 8)} created but the Discord ping failed`);

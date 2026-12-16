@@ -6,7 +6,9 @@ and Claude manages trade health. **The human confirms every action**, with one
 recorded exception: an operator **arm** pre-authorises an Armed Ladder's autonomous live
 fires within its arm-time caps ([ADR-0008](docs/adr/0008-autonomous-armed-ladders.md)).
 Since 2026-12-11 the desk agent may arm a **tail-lane** ladder itself when every check of
-`pnpm skill:arm-tail` passes ([ADR-0010](docs/adr/0010-agent-arm-tail-lane.md)). A
+`pnpm skill:arm-tail` passes ([ADR-0010](docs/adr/0010-agent-arm-tail-lane.md)). Since
+2026-12-16 the htf-trend drafter may arm its own fresh draft
+([ADR-0011](docs/adr/0011-htf-trend-auto-arm.md), flag `HTF_TREND_AUTO_ARM_ENABLED`). A
 phone-accessible web cockpit live-renders the work via Supabase realtime.
 Standalone repo, own Vercel deploy. Lives deliberately OUTSIDE the iamrossi
 autonomous system.

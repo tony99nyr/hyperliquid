@@ -3,7 +3,7 @@ import type { LadderRung, LadderWithRungs } from '@/lib/ladder/ladder-types';
 import type { HtfTrendRead } from '@/lib/scout/htf-trend-signal-business-logic';
 
 const mocks = vi.hoisted(() => ({
-  listLaddersWithRungs: vi.fn(), archiveLadder: vi.fn(), createLadder: vi.fn(), disarmLadder: vi.fn(),
+  listLaddersWithRungs: vi.fn(), archiveLadder: vi.fn(), createLadder: vi.fn(), disarmLadder: vi.fn(), autoArmHtfDraft: vi.fn(),
   fetchClearinghouseState: vi.fn(), getHlAccountAddress: vi.fn(), calendarExhausted: vi.fn(),
   nearestBlackoutEvent: vi.fn(), sendDiscord: vi.fn(), isDiscordConfigured: vi.fn(), validateEnv: vi.fn(),
   readHtfDaily: vi.fn(), from: vi.fn(),
@@ -17,6 +17,7 @@ vi.mock('@/lib/skills/event-calendar-business-logic', () => ({ calendarExhausted
 vi.mock('@/lib/infrastructure/notify/discord-notify', () => ({ sendDiscord: (...args: unknown[]) => mocks.sendDiscord(...args), isDiscordConfigured: (...args: unknown[]) => mocks.isDiscordConfigured(...args) }));
 vi.mock('@/lib/env/env', () => ({ validateEnv: (...args: unknown[]) => mocks.validateEnv(...args) }));
 vi.mock('@/lib/ladder/ladder-service', () => ({ archiveLadder: (...args: unknown[]) => mocks.archiveLadder(...args), createLadder: (...args: unknown[]) => mocks.createLadder(...args), disarmLadder: (...args: unknown[]) => mocks.disarmLadder(...args), listLaddersWithRungs: (...args: unknown[]) => mocks.listLaddersWithRungs(...args) }));
+vi.mock('@/lib/ladder/htf-trend-auto-arm-service', () => ({ autoArmHtfDraft: (...args: unknown[]) => mocks.autoArmHtfDraft(...args) }));
 vi.mock('@/lib/ladder/ladder-htf-exit-service', () => ({ readHtfDaily: (...args: unknown[]) => mocks.readHtfDaily(...args) }));
 
 import { runHtfTrendAlertCycle } from '@/lib/ladder/htf-trend-alert-service';
@@ -117,6 +118,41 @@ describe('runHtfTrendAlertCycle', () => {
     expect((mocks.createLadder.mock.calls[0][0] as { rungs: unknown[] }).rungs).toHaveLength(2);
     expect(result.drafted).toHaveLength(1); expect(mocks.sendDiscord).toHaveBeenCalledOnce();
     expect(mocks.sendDiscord.mock.calls[0][1]).toBe('HL HTF Trend Desk');
+  });
+
+  it('does not arm without the auto-arm option', async () => {
+    const out = await runHtfTrendAlertCycle(NOW, { draft: true });
+    expect(out.drafted).toHaveLength(1);
+    expect(mocks.autoArmHtfDraft).not.toHaveBeenCalled();
+    expect(out.autoArmed).toEqual([]);
+    expect(String(mocks.sendDiscord.mock.calls[0][0])).not.toMatch(/AUTO-ARMED|NOT auto-armed/);
+  });
+
+  it('with the auto-arm option, arms the draft it created and says so in the ping', async () => {
+    mocks.autoArmHtfDraft.mockResolvedValue({ armed: true, problems: [] });
+    const out = await runHtfTrendAlertCycle(NOW, { draft: true, autoArm: true });
+    expect(mocks.autoArmHtfDraft).toHaveBeenCalledTimes(1);
+    expect(mocks.autoArmHtfDraft.mock.calls[0][0]).toBe('created-ladder-123');
+    expect(mocks.autoArmHtfDraft.mock.calls[0][1]).toEqual(mocks.createLadder.mock.calls[0][0]);
+    expect(out.autoArmed).toEqual(['created-ladder-123']);
+    expect(String(mocks.sendDiscord.mock.calls[0][0])).toMatch(/AUTO-ARMED \(ADR-0011\)/);
+  });
+
+  it('reports a refused auto-arm in the ping and in the errors, and keeps the draft', async () => {
+    mocks.autoArmHtfDraft.mockResolvedValue({ armed: false, problems: ['The funding did not read.'] });
+    const out = await runHtfTrendAlertCycle(NOW, { draft: true, autoArm: true });
+    expect(out.drafted).toHaveLength(1);
+    expect(out.autoArmed).toEqual([]);
+    expect(out.errors.join(' ')).toMatch(/NOT auto-armed: The funding did not read\./);
+    expect(String(mocks.sendDiscord.mock.calls[0][0])).toMatch(/NOT auto-armed: The funding did not read\. Arm it by hand/);
+  });
+
+  it('does not auto-arm when the event calendar is exhausted', async () => {
+    mocks.calendarExhausted.mockReturnValue(true);
+    const out = await runHtfTrendAlertCycle(NOW, { draft: true, autoArm: true });
+    expect(out.drafted).toHaveLength(1);
+    expect(mocks.autoArmHtfDraft).not.toHaveBeenCalled();
+    expect(out.autoArmed).toEqual([]);
   });
 
   it('counts the draft when Discord returns false and reports the failed ping', async () => {

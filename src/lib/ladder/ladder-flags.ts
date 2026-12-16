@@ -50,6 +50,13 @@ export function isHtfTrendAlertEnabled(): boolean {
   return validateEnv().HTF_TREND_ALERT_ENABLED;
 }
 
+/** When ON, the htf-trend drafter ARMS the draft it just created, when every check of
+ *  `htfAutoArmProblems` passes (ADR-0011, operator pre-authorisation of 2026-12-16).
+ *  It needs the drafter flag too. Default OFF. */
+export function isHtfTrendAutoArmEnabled(): boolean {
+  return validateEnv().HTF_TREND_AUTO_ARM_ENABLED;
+}
+
 /** When ON, the ladder-watch cron auto-DRAFTS a low-size LIVE short ladder + pings Discord
  *  for each new native perp (the listing-short lane). DRAFT only, never arms. Default OFF. */
 export function isListingShortAlertEnabled(): boolean {
