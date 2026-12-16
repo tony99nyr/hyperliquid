@@ -257,17 +257,19 @@ export async function runHtfTrendAlertCycle(now: number = Date.now(), opts: { dr
       const ladderId = await createLadder(plan);
       result.drafted.push({ coin: sig.coin, side: sig.side, ladderId });
       // A blind calendar cannot rule out a print: the operator arms that draft.
-      const arm = !opts.autoArm ? null : calendarBlind ? { armed: false, problems: ['The event calendar is exhausted.'] } : await autoArmHtfDraft(ladderId, plan, now);
+      const arm = !opts.autoArm ? null : calendarBlind ? { armed: false, problems: ['The event calendar is exhausted.'] } : await autoArmHtfDraft(ladderId, plan);
       if (arm?.armed) result.autoArmed.push(ladderId);
-      else if (arm) result.errors.push(`${sig.coin}: draft ${ladderId.slice(0, 8)} NOT auto-armed: ${arm.problems.join(' ')}`);
-      const armNote = !arm ? '' : arm.armed
-        ? '\n✅ AUTO-ARMED (ADR-0011): no tap needed. It enters on the next 15m close beyond the level. Disarm it in the cockpit to stop it.'
-        : `\n⚠️ NOT auto-armed: ${arm.problems.join(' ')} Arm it by hand before the deadline if you want it.`;
+      if (arm && arm.problems.length > 0) result.errors.push(`${sig.coin}: draft ${ladderId.slice(0, 8)} ${arm.armed ? 'auto-armed with a fault' : 'NOT auto-armed'}: ${arm.problems.join(' ')}`);
+      // The armed note goes FIRST: the text below it still describes a draft to arm.
+      const armHead = arm?.armed
+        ? `✅ AUTO-ARMED (ADR-0011): this ladder is ARMED now, no tap needed. It enters on the next 15m close beyond the level. Disarm it in the cockpit to stop it. ${arm.problems.join(' ')}\n`
+        : '';
+      const armNote = arm && !arm.armed ? `\n⚠️ NOT auto-armed: ${arm.problems.join(' ')} Arm it by hand before the deadline if you want it.` : '';
       if (isDiscordConfigured()) {
         // The ping is the product of this lane: a draft the operator never hears about
         // expires unarmed. A failed send is reported in the cron response.
         const message = htfTrendAlertMessage(sig, ladderId, validateEnv().COCKPIT_BASE_URL);
-        const sent = await sendDiscord(`${calendarBlind ? `${message}\n${HTF_CALENDAR_WARNING}` : message}${armNote}`, DISCORD_NAME).catch(() => false);
+        const sent = await sendDiscord(`${armHead}${calendarBlind ? `${message}\n${HTF_CALENDAR_WARNING}` : message}${armNote}`, DISCORD_NAME).catch(() => false);
         if (!sent) {
           result.errors.push(`${sig.coin}: drafted ${ladderId.slice(0, 8)} but the Discord ping FAILED`);
           console.warn(`[htf-trend] ${sig.coin} draft ${ladderId.slice(0, 8)} created but the Discord ping failed`);

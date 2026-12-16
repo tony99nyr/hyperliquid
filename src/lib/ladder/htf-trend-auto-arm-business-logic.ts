@@ -26,9 +26,18 @@ export interface HtfAutoArmInput {
   fundingRead: boolean;
   /** Coins with an open live position, upper case. Null when the account did not read. */
   positionCoins: string[] | null;
+  /** Ladders with the plan's exact title that are not archived, this one included. Null
+   *  when the count did not read. Two overlapping cron runs can each draft the signal. */
+  sameTitleCount: number | null;
 }
 
 const same = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null);
+/** JSON with sorted keys: the database does not keep the key order of a stored object. */
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => (
+  item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+    : item
+));
 
 /** Why the draft must not be auto-armed. Empty when every check passed. */
 export function htfAutoArmProblems(input: HtfAutoArmInput): string[] {
@@ -46,6 +55,9 @@ export function htfAutoArmProblems(input: HtfAutoArmInput): string[] {
   if (!same(ladder.expiresAt ? Date.parse(ladder.expiresAt) : null, plan.expiresAtMs) || ladder.activeFrom) {
     problems.push('The expiry or the activation window is not the one of the plan.');
   }
+  if (ladder.ocoGroupId || ladder.leaderAddress || ladder.anchorPx != null) problems.push('The ladder has a field that the plan does not set.');
+  if (input.sameTitleCount == null) problems.push('The count of ladders with this title did not read.');
+  else if (input.sameTitleCount !== 1) problems.push(`${input.sameTitleCount} ladders have this title: another run drafted the same signal.`);
 
   const rungs = [...ladder.rungs].sort((a, b) => a.seq - b.seq);
   const rungsMatch = rungs.length === plan.rungs.length && plan.rungs.every((want, index) => {
@@ -54,7 +66,8 @@ export function htfAutoArmProblems(input: HtfAutoArmInput): string[] {
       && got.action === want.action && got.triggerKind === want.triggerKind
       && same(got.triggerPx, want.triggerPx) && same(got.riskUsd, want.riskUsd) && same(got.stopFrac, want.stopFrac)
       && same(got.leverage, want.leverage) && same(got.targetPx, want.targetPx)
-      && JSON.stringify(got.triggerMeta ?? {}) === JSON.stringify(want.triggerMeta ?? {});
+      && got.sizeCoins == null && got.stopPx == null && got.reduceFrac == null
+      && canonical(got.triggerMeta ?? {}) === canonical(want.triggerMeta ?? {});
   });
   if (!rungsMatch) problems.push('The rungs are not the rungs of the plan.');
 

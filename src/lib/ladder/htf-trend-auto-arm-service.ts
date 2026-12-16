@@ -11,6 +11,7 @@
  */
 
 import 'server-only';
+import { getServiceRoleClient } from '@/lib/cockpit/supabase-server';
 import { fetchClearinghouseState, fetchMetaAndAssetCtxs } from '@/lib/hyperliquid/hyperliquid-info-service';
 import { getHlAccountAddress } from '@/lib/auto-exit/auto-exit-config';
 import { validateEnv } from '@/lib/env/env';
@@ -26,13 +27,21 @@ import { htfAutoArmProblems } from './htf-trend-auto-arm-business-logic';
 
 export interface HtfAutoArmResult { armed: boolean; problems: string[] }
 
+/** Ladders with this exact title that are not archived, or null when the read failed. */
+async function sameTitleCount(title: string): Promise<number | null> {
+  const { data, error } = await getServiceRoleClient().from('ladders').select('id').eq('title', title).is('archived_at', null);
+  return error || !data ? null : data.length;
+}
+
 /** Arm one fresh htf-trend draft, or say why not. Never throws. */
 export async function autoArmHtfDraft(ladderId: string, plan: CreateLadderInput, now: number = Date.now()): Promise<HtfAutoArmResult> {
   try {
     const coin = plan.rungs[0].coin.toUpperCase();
     const address = getHlAccountAddress();
-    const [ladder, ctxs, state] = await Promise.all([
+    // The draft is already stored, so of two runs that drafted one signal each sees the other.
+    const [ladder, titleCount, ctxs, state] = await Promise.all([
       getLadderWithRungs(ladderId).catch(() => null),
+      sameTitleCount(plan.title).catch(() => null),
       fetchMetaAndAssetCtxs(validateEnv().HL_NETWORK).catch(() => null),
       address ? fetchClearinghouseState(address, { uncached: true }).catch(() => null) : null,
     ]);
@@ -54,6 +63,7 @@ export async function autoArmHtfDraft(ladderId: string, plan: CreateLadderInput,
     const problems = htfAutoArmProblems({
       ladder, plan, now, liveEnabled: isLadderLiveEnabled(), armWarnings, fundingRead,
       positionCoins: positions ? positions.map((position) => position.coin.toUpperCase()) : null,
+      sameTitleCount: titleCount,
     });
     if (problems.length > 0 || !ladder || !positions) return { armed: false, problems };
 
@@ -72,7 +82,10 @@ export async function autoArmHtfDraft(ladderId: string, plan: CreateLadderInput,
     }
     return { armed: true, problems: [] };
   } catch (e) {
-    // After a throw the status is unknown: armLadder sets the status before the order ids.
-    return { armed: false, problems: [`The auto-arm failed (${e instanceof Error ? e.message : String(e)}). Read the ladder's status.`] };
+    // armLadder sets the status before the order ids, so a throw can leave the ladder armed.
+    const after = await getLadderWithRungs(ladderId).catch(() => null);
+    const text = `The auto-arm failed (${e instanceof Error ? e.message : String(e)}).`;
+    if (after?.status === 'armed') return { armed: true, problems: [`${text} The ladder IS armed; its order ids can be incomplete.`] };
+    return { armed: false, problems: [`${text} Read the ladder's status.`] };
   }
 }

@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getLadderWithRungs: vi.fn(), armLadder: vi.fn(), fetchClearinghouseState: vi.fn(), fetchMetaAndAssetCtxs: vi.fn(),
-  getHlAccountAddress: vi.fn(), isLadderLiveEnabled: vi.fn(), htfAutoArmProblems: vi.fn(), writeAnalysisLog: vi.fn(),
+  getHlAccountAddress: vi.fn(), titleRows: vi.fn(), isLadderLiveEnabled: vi.fn(), htfAutoArmProblems: vi.fn(), writeAnalysisLog: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/cockpit/supabase-server', () => ({ getServiceRoleClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ is: () => mocks.titleRows() }) }) }) }) }));
 vi.mock('@/lib/ladder/ladder-service', () => ({ getLadderWithRungs: (...a: unknown[]) => mocks.getLadderWithRungs(...a), armLadder: (...a: unknown[]) => mocks.armLadder(...a) }));
 vi.mock('@/lib/hyperliquid/hyperliquid-info-service', () => ({ fetchClearinghouseState: (...a: unknown[]) => mocks.fetchClearinghouseState(...a), fetchMetaAndAssetCtxs: (...a: unknown[]) => mocks.fetchMetaAndAssetCtxs(...a) }));
 vi.mock('@/lib/auto-exit/auto-exit-config', () => ({ getHlAccountAddress: () => mocks.getHlAccountAddress() }));
@@ -37,6 +38,7 @@ beforeEach(() => {
   mocks.htfAutoArmProblems.mockReturnValue([]);
   mocks.writeAnalysisLog.mockResolvedValue(undefined);
   mocks.armLadder.mockResolvedValue(true);
+  mocks.titleRows.mockResolvedValue({ data: [{ id: 'ladder-1' }], error: null });
 });
 
 describe('autoArmHtfDraft', () => {
@@ -47,7 +49,7 @@ describe('autoArmHtfDraft', () => {
     expect(id).toBe('ladder-1');
     expect(args).toMatchObject({ expectedUpdatedAt: 'u1', expiresAtMs: plan.expiresAtMs, cloidByRungId: { r0: 'ladder-1:r0', r1: 'ladder-1:r1' } });
     expect(typeof args.preconditionHash).toBe('string');
-    expect(mocks.htfAutoArmProblems.mock.calls[0][0]).toMatchObject({ liveEnabled: true, fundingRead: true, positionCoins: ['ETH'], armWarnings: [] });
+    expect(mocks.htfAutoArmProblems.mock.calls[0][0]).toMatchObject({ liveEnabled: true, fundingRead: true, positionCoins: ['ETH'], armWarnings: [], sameTitleCount: 1 });
   });
 
   it('arms nothing when a check fails', async () => {
@@ -60,9 +62,10 @@ describe('autoArmHtfDraft', () => {
     mocks.getLadderWithRungs.mockRejectedValue(new Error('db'));
     mocks.fetchMetaAndAssetCtxs.mockRejectedValue(new Error('429'));
     mocks.fetchClearinghouseState.mockResolvedValue({ stale: false, error: null, positions: [] }); // no positionsListed
+    mocks.titleRows.mockResolvedValue({ data: null, error: { message: 'db' } });
     mocks.htfAutoArmProblems.mockReturnValue(['x']);
     await autoArmHtfDraft('ladder-1', plan, NOW);
-    expect(mocks.htfAutoArmProblems.mock.calls[0][0]).toMatchObject({ ladder: null, fundingRead: false, positionCoins: null });
+    expect(mocks.htfAutoArmProblems.mock.calls[0][0]).toMatchObject({ ladder: null, fundingRead: false, positionCoins: null, sameTitleCount: null });
     expect(mocks.armLadder).not.toHaveBeenCalled();
   });
 
@@ -79,5 +82,10 @@ describe('autoArmHtfDraft', () => {
     const out = await autoArmHtfDraft('ladder-1', plan, NOW);
     expect(out.armed).toBe(false);
     expect(out.problems[0]).toMatch(/The auto-arm failed \(db down\)\. Read the ladder's status\./);
+    // The status write can succeed before the throw: then the ladder is reported as armed.
+    mocks.getLadderWithRungs.mockResolvedValueOnce(ladder).mockResolvedValue({ ...ladder, status: 'armed' });
+    const armed = await autoArmHtfDraft('ladder-1', plan, NOW);
+    expect(armed.armed).toBe(true);
+    expect(armed.problems[0]).toMatch(/The ladder IS armed/);
   });
 });

@@ -135,7 +135,7 @@ describe('runHtfTrendAlertCycle', () => {
     expect(mocks.autoArmHtfDraft.mock.calls[0][0]).toBe('created-ladder-123');
     expect(mocks.autoArmHtfDraft.mock.calls[0][1]).toEqual(mocks.createLadder.mock.calls[0][0]);
     expect(out.autoArmed).toEqual(['created-ladder-123']);
-    expect(String(mocks.sendDiscord.mock.calls[0][0])).toMatch(/AUTO-ARMED \(ADR-0011\)/);
+    expect(String(mocks.sendDiscord.mock.calls[0][0])).toMatch(/^✅ AUTO-ARMED \(ADR-0011\): this ladder is ARMED now/);
   });
 
   it('reports a refused auto-arm in the ping and in the errors, and keeps the draft', async () => {

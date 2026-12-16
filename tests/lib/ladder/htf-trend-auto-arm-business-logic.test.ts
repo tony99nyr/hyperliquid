@@ -24,7 +24,7 @@ const stored = (change: Partial<LadderWithRungs> = {}, rungChange: Partial<Ladde
   ...change,
 });
 const input = (change: Partial<HtfAutoArmInput> = {}): HtfAutoArmInput => ({
-  ladder: stored(), plan, now: NOW, liveEnabled: true, armWarnings: [], fundingRead: true, positionCoins: ['ETH'], ...change,
+  ladder: stored(), plan, now: NOW, liveEnabled: true, armWarnings: [], fundingRead: true, positionCoins: ['ETH'], sameTitleCount: 1, ...change,
 });
 
 describe('htfAutoArmProblems', () => {
@@ -59,6 +59,25 @@ describe('htfAutoArmProblems', () => {
     const whole = stored();
     expect(htfAutoArmProblems(input({ ladder: { ...whole, rungs: whole.rungs.slice(0, 1) } }))).toContain('The rungs are not the rungs of the plan.');
     expect(htfAutoArmProblems(input({ ladder: { ...whole, rungs: [...whole.rungs, { ...whole.rungs[0], id: 'x', seq: 3, action: 'add' }] } }))).toContain('The rungs are not the rungs of the plan.');
+  });
+
+  it('refuses when another run drafted the same signal, or the count did not read', () => {
+    expect(htfAutoArmProblems(input({ sameTitleCount: 2 }))).toEqual(['2 ladders have this title: another run drafted the same signal.']);
+    expect(htfAutoArmProblems(input({ sameTitleCount: null }))).toEqual(['The count of ladders with this title did not read.']);
+    expect(htfAutoArmProblems(input({ sameTitleCount: 0 }))).not.toEqual([]);
+  });
+
+  it('accepts stored trigger data with another key order, and refuses fields the plan does not set', () => {
+    const whole = stored();
+    const close = whole.rungs[1];
+    const reordered = Object.fromEntries(Object.entries(close.triggerMeta ?? {}).reverse());
+    expect(htfAutoArmProblems(input({ ladder: { ...whole, rungs: [whole.rungs[0], { ...close, triggerMeta: reordered }] } }))).toEqual([]);
+    for (const change of [{ sizeCoins: 5 }, { stopPx: 150 }, { reduceFrac: 0.5 }] as Array<Partial<LadderRung>>) {
+      expect(htfAutoArmProblems(input({ ladder: stored({}, change) })), JSON.stringify(change)).toContain('The rungs are not the rungs of the plan.');
+    }
+    for (const change of [{ ocoGroupId: 'g' }, { leaderAddress: '0x1' }, { anchorPx: 100 }] as Array<Partial<LadderWithRungs>>) {
+      expect(htfAutoArmProblems(input({ ladder: stored(change) })), JSON.stringify(change)).toContain('The ladder has a field that the plan does not set.');
+    }
   });
 
   it('refuses near or after the entry deadline', () => {
